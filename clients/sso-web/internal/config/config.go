@@ -55,7 +55,7 @@ type Config struct {
 	Title            string
 	Message          string // shown at the top of the page; "" = none
 
-	APIURL     *url.URL         // the API server's main listener
+	APIURL     *url.URL         // the API server
 	APIKey     string           // a client key
 	APITLS     tlsclient.Config // client certificate and CA for the API connection (mutual TLS)
 	APITimeout time.Duration
@@ -221,7 +221,7 @@ func Load(getenv Getenv, read ReadFile, environ Environ) (Config, error) {
 		}
 	}
 
-	if raw := l.required("IPVALET_SSO_API_URL", "the API server's main listener, for example http://api:8080"); raw != "" {
+	if raw := l.required("IPVALET_SSO_API_URL", "the API server, for example http://api:8080"); raw != "" {
 		c.APIURL = l.httpURL("IPVALET_SSO_API_URL", raw, true)
 	}
 	if k, ok := l.secret("IPVALET_SSO_API_KEY"); ok {

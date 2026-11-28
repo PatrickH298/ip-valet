@@ -17,6 +17,7 @@ import (
 	"github.com/PatrickH298/ip-valet/api/internal/auth"
 	"github.com/PatrickH298/ip-valet/api/internal/config"
 	"github.com/PatrickH298/ip-valet/api/internal/db"
+	"github.com/PatrickH298/ip-valet/api/internal/healthcheck"
 	"github.com/PatrickH298/ip-valet/api/internal/httpapi"
 )
 
@@ -48,6 +49,8 @@ commands:
   migrate                                           run migrations and exit
   create-admin-key --name <name> [--expires <dur>]  insert an admin key and print it once
   hash-key                                          read a key on stdin, print IPVALET_ADMIN_KEY_HASH
+  healthcheck                                       exit 0 if the server running here is ready (for the
+                                                    container's HEALTHCHECK)
   version                                           print version, commit and build date
 `
 
@@ -67,6 +70,14 @@ func Main(ctx context.Context, args []string, sio IO) int {
 		err = cmdCreateAdminKey(ctx, args, sio)
 	case "hash-key":
 		err = cmdHashKey(sio)
+	case "healthcheck":
+		// Only the listen address is needed, so a check never fails on
+		// other settings.
+		addr := ":8080"
+		if v, ok := sio.Getenv("IPVALET_LISTEN_ADDR"); ok && v != "" {
+			addr = v
+		}
+		err = healthcheck.Check(addr, "/readyz")
 	case "version":
 		fmt.Fprintf(sio.Stdout, "ipvalet-api %s (commit %s, built %s)\n", Version, Commit, Date)
 	case "help", "-h", "--help":

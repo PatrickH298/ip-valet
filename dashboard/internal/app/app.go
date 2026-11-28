@@ -18,6 +18,7 @@ import (
 	"github.com/PatrickH298/ip-valet/dashboard/internal/api"
 	"github.com/PatrickH298/ip-valet/dashboard/internal/auth"
 	"github.com/PatrickH298/ip-valet/dashboard/internal/config"
+	"github.com/PatrickH298/ip-valet/dashboard/internal/healthcheck"
 	"github.com/PatrickH298/ip-valet/dashboard/internal/tlsclient"
 	"github.com/PatrickH298/ip-valet/dashboard/internal/web"
 )
@@ -50,6 +51,8 @@ commands:
   serve        serve the dashboard (default)
   reset-login  forget the saved login, so the dashboard starts again from the
                default (form sign-in as admin, password admin); then restart it
+  healthcheck  exit 0 if the dashboard running here answers (for the
+               container's HEALTHCHECK)
   version      print the version
 `
 
@@ -78,6 +81,21 @@ func Main(ctx context.Context, args []string, env Env) int {
 		}
 		fmt.Fprintf(env.Stdout, "The saved login in %s is gone. Restart the dashboard, sign in as %s with password %s, "+
 			"and choose a new password.\n", dir, auth.DefaultUsername, auth.DefaultPassword)
+		return 0
+	case "healthcheck":
+		if len(args) != 0 {
+			fmt.Fprint(env.Stderr, usage)
+			return 2
+		}
+		// Only the listen address is read, so other settings never fail it.
+		addr := ":8090"
+		if v, ok := env.Getenv("IPVALET_DASHBOARD_LISTEN_ADDR"); ok && strings.TrimSpace(v) != "" {
+			addr = strings.TrimSpace(v)
+		}
+		if err := healthcheck.Check(addr, "/healthz"); err != nil {
+			fmt.Fprintln(env.Stderr, "unhealthy:", err)
+			return 1
+		}
 		return 0
 	case "version":
 		fmt.Fprintf(env.Stdout, "ipvalet-dashboard %s (commit %s, built %s)\n", Version, Commit, Date)
@@ -150,11 +168,15 @@ func Start(ctx context.Context, cfg config.Config, log *slog.Logger) (*Dashboard
 	if _, err := client.Health(checkCtx); err != nil {
 		var ae *api.Error
 		switch {
+		case errors.As(err, &ae) && ae.Code == api.UnexpectedResponse && ae.Status < 500:
+			// Not the API server's error format: something in front of it.
+			return nil, fmt.Errorf("IPVALET_DASHBOARD_API_URL answered %d for /v1/admin/health, not as the API server "+
+				"does; if a reverse proxy is in between, it must let the dashboard reach /v1/admin/", ae.Status)
 		case errors.As(err, &ae) && (ae.Status == http.StatusUnauthorized || ae.Status == http.StatusForbidden):
 			return nil, fmt.Errorf("the API server refused IPVALET_DASHBOARD_API_KEY (%s); it must be an active admin key", ae.Code)
 		case errors.As(err, &ae) && ae.Status == http.StatusNotFound:
-			return nil, fmt.Errorf("the API server answered 404 for the admin API; IPVALET_DASHBOARD_API_URL must " +
-				"point at its admin listener (port 8081 by default), not the public one")
+			return nil, fmt.Errorf("the API server answered 404 for /v1/admin/health; check the path in " +
+				"IPVALET_DASHBOARD_API_URL, which is usually just its address, for example http://api:8080")
 		default:
 			log.Warn("the API server is not answering yet; pages will say so until it does", "error", err.Error())
 		}

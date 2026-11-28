@@ -328,7 +328,7 @@ func TestLiveStatus(t *testing.T) {
 		t.Fatalf("%v", e)
 	}
 	// The worker applies the current revision.
-	st, ds := call(env.apiPublic, env.workerKey, "GET", "/v1/worker/desired-state", nil)
+	st, ds := call(env.api, env.workerKey, "GET", "/v1/worker/desired-state", nil)
 	if st != 200 {
 		t.Fatalf("desired state: %d %v", st, ds)
 	}
@@ -337,7 +337,7 @@ func TestLiveStatus(t *testing.T) {
 		if rejected == nil {
 			rejected = []map[string]any{}
 		}
-		if st, out := call(env.apiPublic, env.workerKey, "POST", "/v1/worker/status", map[string]any{"instance": "fw-1",
+		if st, out := call(env.api, env.workerKey, "POST", "/v1/worker/status", map[string]any{"instance": "fw-1",
 			"revision": ds["revision"], "generated_at": ds["generated_at"], "rejected": rejected}); st != 200 {
 			t.Fatalf("report: %d %v", st, out)
 		}
@@ -352,7 +352,7 @@ func TestLiveStatus(t *testing.T) {
 		e["detail"] != "Firewall is not set up to take this address." {
 		t.Fatalf("%v", e)
 	}
-	st, audit := call(env.apiAdmin, env.adminKey, "GET", "/v1/admin/audit?action=entry.reject&realm=vpn", nil)
+	st, audit := call(env.api, env.adminKey, "GET", "/v1/admin/audit?action=entry.reject&realm=vpn", nil)
 	found := false
 	for _, it := range audit["items"].([]any) {
 		r := it.(map[string]any)
@@ -384,7 +384,7 @@ func TestThroughMutualTLSProxy(t *testing.T) {
 		t.Skip(env.skip)
 	}
 	serverCA, clientCA := tlsclienttest.NewCA(t, "ingress CA"), tlsclienttest.NewCA(t, "clients CA")
-	proxy := tlsclienttest.Proxy(t, env.apiPublic, serverCA, clientCA)
+	proxy := tlsclienttest.Proxy(t, env.api, serverCA, clientCA)
 	certPEM, keyPEM := clientCA.Issue(t, "sso-web", false)
 	idp := newFakeOIDC(t)
 	idp.signInAs("tia", "vpn-users")

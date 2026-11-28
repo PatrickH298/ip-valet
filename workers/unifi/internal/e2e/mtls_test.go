@@ -35,7 +35,7 @@ func TestThroughMutualTLSProxy(t *testing.T) {
 	wkey := admin(t, 201, "POST", "/v1/admin/keys", map[string]any{"kind": "worker", "worker_id": wid, "name": "w"})["key"].(string)
 
 	serverCA, clientCA := tlsclienttest.NewCA(t, "ingress CA"), tlsclienttest.NewCA(t, "clients CA")
-	proxy, _ := url.Parse(tlsclienttest.Proxy(t, env.apiPublic, serverCA, clientCA))
+	proxy, _ := url.Parse(tlsclienttest.Proxy(t, env.api, serverCA, clientCA))
 	certPEM, keyPEM := clientCA.Issue(t, "unifi", false)
 	ctl := unifitest.New("unifi-key")
 	defer ctl.Close()

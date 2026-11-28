@@ -26,7 +26,7 @@ type Client struct {
 	stream *http.Client // the event stream: no overall timeout
 }
 
-// New returns a client for the API's main listener at base. tlsConf, when
+// New returns a client for the API server at base. tlsConf, when
 // not nil, sets the TLS for the connection: a client certificate for a
 // proxy that requires one, or CAs to trust.
 func New(base *url.URL, key string, timeout time.Duration, tlsConf *tls.Config) *Client {

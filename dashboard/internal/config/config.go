@@ -22,7 +22,7 @@ import (
 type Config struct {
 	ListenAddr string
 
-	APIURL     *url.URL         // the API server's admin listener, without a trailing slash
+	APIURL     *url.URL         // the API server, without a trailing slash
 	APIKey     string           // the admin key the dashboard uses
 	APITLS     tlsclient.Config // client certificate and CA for the API connection (mutual TLS)
 	APITimeout time.Duration
@@ -124,7 +124,7 @@ func Load(getenv Getenv, read ReadFile) (Config, error) {
 
 	switch raw := strings.TrimSpace(l.raw("IPVALET_DASHBOARD_API_URL", "")); {
 	case raw == "":
-		l.fail("IPVALET_DASHBOARD_API_URL", "required (the API server's admin listener, for example http://api:8081)")
+		l.fail("IPVALET_DASHBOARD_API_URL", "required (the API server's address, for example http://api:8080)")
 	default:
 		u, err := url.Parse(strings.TrimSuffix(raw, "/"))
 		switch {

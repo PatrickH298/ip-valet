@@ -60,8 +60,8 @@ func Start(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, erro
 		log.Info("environment admin key loaded", "from", map[string]string{"env": "IPVALET_ADMIN_KEY",
 			"file": "IPVALET_ADMIN_KEY_FILE", "hash": "IPVALET_ADMIN_KEY_HASH"}[cfg.AdminKeySource])
 	}
-	if cfg.AdminListenAddr == "" {
-		log.Info("IPVALET_ADMIN_LISTEN_ADDR is empty: the admin API is served on IPVALET_LISTEN_ADDR")
+	for _, msg := range cfg.Ignored {
+		log.Warn(msg)
 	}
 	a := &App{Config: cfg, Log: log, Pool: pool, Hub: events.NewHub()}
 	bgCtx, cancel := context.WithCancel(context.Background())
@@ -125,51 +125,44 @@ func NewHTTPServer(addr string, h http.Handler, log *slog.Logger) *http.Server {
 	}
 }
 
-// MetricsHandler serves /metrics.
+// MetricsHandler serves the Prometheus metrics.
 func (a *App) MetricsHandler() http.Handler {
+	return promhttp.HandlerFor(a.Metrics.Registry, promhttp.HandlerOpts{})
+}
+
+// Handler serves everything on the one listener: the client, worker and
+// admin APIs, health, and /metrics when IPVALET_METRICS is true. A
+// reverse proxy decides who reaches /v1/admin/ and /metrics by path.
+func (a *App) Handler() http.Handler {
+	api := a.API.Handler()
+	if !a.Config.Metrics {
+		return api
+	}
 	mux := http.NewServeMux()
-	mux.Handle("GET /metrics", promhttp.HandlerFor(a.Metrics.Registry, promhttp.HandlerOpts{}))
+	mux.Handle("GET /metrics", a.MetricsHandler())
+	mux.HandleFunc("/metrics", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Allow", "GET, HEAD")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	})
+	mux.Handle("/", api)
 	return mux
 }
 
-// Serve runs the API and metrics listeners until ctx is cancelled, then shuts
+// Serve listens on IPVALET_LISTEN_ADDR until ctx is cancelled, then shuts
 // down: stop accepting, end SSE streams, wait for in-flight requests.
 func (a *App) Serve(ctx context.Context) error {
-	type endpoint struct {
-		addr string
-		h    http.Handler
+	ln, err := net.Listen("tcp", a.Config.ListenAddr)
+	if err != nil {
+		return err
 	}
-	eps := []endpoint{{a.Config.ListenAddr, a.API.Handler()}}
-	if a.Config.AdminListenAddr != "" {
-		eps = []endpoint{{a.Config.ListenAddr, a.API.PublicHandler()}, {a.Config.AdminListenAddr, a.API.AdminHandler()}}
-	}
-	if a.Config.MetricsAddr != "" {
-		eps = append(eps, endpoint{a.Config.MetricsAddr, a.MetricsHandler()})
-	}
-	var (
-		servers   []*http.Server
-		listeners []net.Listener
-	)
-	for _, ep := range eps {
-		ln, err := net.Listen("tcp", ep.addr)
-		if err != nil {
-			for _, l := range listeners {
-				l.Close()
-			}
-			return err
+	srv := NewHTTPServer(a.Config.ListenAddr, a.Handler(), a.Log)
+	a.Log.Info("listening", "addr", ln.Addr().String(), "metrics", a.Config.Metrics)
+	errc := make(chan error, 1)
+	go func() {
+		if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+			errc <- err
 		}
-		servers = append(servers, NewHTTPServer(ep.addr, ep.h, a.Log))
-		listeners = append(listeners, ln)
-	}
-	errc := make(chan error, len(servers))
-	for i, srv := range servers {
-		a.Log.Info("listening", "addr", listeners[i].Addr().String())
-		go func() {
-			if err := srv.Serve(listeners[i]); !errors.Is(err, http.ErrServerClosed) {
-				errc <- err
-			}
-		}()
-	}
+	}()
 	var serveErr error
 	select {
 	case <-ctx.Done():
@@ -178,18 +171,15 @@ func (a *App) Serve(ctx context.Context) error {
 	a.Log.Info("shutting down")
 	sctx, cancel := context.WithTimeout(context.Background(), a.Config.ShutdownTimeout)
 	defer cancel()
-	var wg sync.WaitGroup
-	for _, srv := range servers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			if err := srv.Shutdown(sctx); err != nil {
-				a.Log.Warn("shutdown did not finish in time", "addr", srv.Addr, "error", err.Error())
-				srv.Close()
-			}
-		}()
-	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if err := srv.Shutdown(sctx); err != nil {
+			a.Log.Warn("shutdown did not finish in time", "addr", srv.Addr, "error", err.Error())
+			srv.Close()
+		}
+	}()
 	a.API.CloseStreams()
-	wg.Wait()
+	<-done
 	return serveErr
 }

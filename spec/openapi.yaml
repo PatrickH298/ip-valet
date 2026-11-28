@@ -15,11 +15,12 @@ info:
     malformed, unknown, revoked or expired key is `401 unauthenticated`; a key
     of the wrong kind is `403 forbidden`.
 
-    **Listeners.** The client and worker APIs are served on the main
-    listener (port 8080 by default). The admin API (`/v1/admin/*`) is served
-    on a separate admin listener (port 8081 by default), and the main
-    listener answers `/v1/admin/*` with 404. Both serve `/healthz` and
-    `/readyz`.
+    **One port.** Everything is served on one port (8080 by default): the
+    client and worker APIs, the admin API under `/v1/admin/`, `/healthz`,
+    `/readyz` and, when turned on, Prometheus metrics at `/metrics`
+    (outside this contract).
+    A reverse proxy in front limits who reaches `/v1/admin/` and `/metrics`
+    by path.
 
     **Failed authentication.** A network (an IPv4 address, or an IPv6 /64)
     that fails authentication too often, by default 10 times a minute, has

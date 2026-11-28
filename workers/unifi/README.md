@@ -109,7 +109,27 @@ ipvalet-unifi [command]
 | --- | --- |
 | `run` (default) | Keeps the lists in line until SIGTERM or SIGINT |
 | `check` | Prints what a sync would do (the site, each list's changes, the rejections), changing nothing and reporting nothing |
+| `healthcheck` | Exits 0 if the worker running here is healthy (see [Health](#health)), for the image's `HEALTHCHECK` |
 | `version` | Prints the version |
+
+## Health
+
+While it runs, the worker serves `GET /healthz` on `IPVALET_UNIFI_HEALTH_ADDR`
+(`127.0.0.1:8093` by default, which only its own container reaches). It
+answers 200 while a sync succeeded within three sync intervals, and at least
+5 minutes, so one failed sync is not enough to fail it. A sync from the cached
+desired state counts, since the lists are still kept in line while the API is
+away. Otherwise it answers 503. Either way the body says where things stand,
+for example:
+
+```
+not in sync since the start 6m0s ago: UniFi GET /v1/sites: ... connection refused
+```
+
+The image's healthcheck runs `ipvalet-unifi healthcheck`, which asks it, and
+Docker keeps that line in `docker inspect`. Set the address to `:8093` for a
+check from outside the container, such as a Kubernetes HTTP probe, or empty
+for no endpoint (`healthcheck` then always passes).
 
 ## Setup
 
@@ -130,7 +150,7 @@ holds the value, such as a Docker secret.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `IPVALET_UNIFI_API_URL` | required | The ip-valet API's main listener (client and worker API), for example `http://api:8080` |
+| `IPVALET_UNIFI_API_URL` | required | The ip-valet API server, for example `http://api:8080` |
 | `IPVALET_UNIFI_API_KEY` *(secret)* | required | The worker's key |
 | `IPVALET_UNIFI_CONTROLLER_URL` | required | The UniFi Network integration API: `https://<console>/proxy/network/integration`, or `https://api.ui.com/v1/connector/consoles/<console id>/proxy/network/integration` |
 | `IPVALET_UNIFI_CONTROLLER_KEY` *(secret)* | required | A UniFi API key. It can reach the whole Network API, so give it to this worker only |
@@ -147,6 +167,7 @@ holds the value, such as a Docker secret.
 | `IPVALET_UNIFI_API_CA` *(or `_FILE`)* | the system's | CA certificates (PEM) that sign the API's (or its ingress')'s server certificate, used instead of the system's |
 | `IPVALET_UNIFI_DATA_DIR` | `/data` | Writable directory for the cached desired state; empty keeps it in memory only |
 | `IPVALET_UNIFI_INSTANCE` | the host name | Name reported to the API, to tell processes sharing the worker's keys apart |
+| `IPVALET_UNIFI_HEALTH_ADDR` | `127.0.0.1:8093` | Address of the health endpoint, `/healthz`; empty serves none. See [Health](#health) |
 | `IPVALET_UNIFI_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 
 Logs are JSON on stdout. Every list change is logged with the prefixes added and
@@ -160,7 +181,8 @@ docker build -t ip-valet-unifi workers/unifi/
 
 Built from `gcr.io/distroless/static-debian12:nonroot`. It runs as a non-root
 user, uid and gid 65532, or as any other you give it (`docker run --user
-1000:1000`, or `user:` in Compose). Its only writable path is `/data`, a
+1000:1000`, or `user:` in Compose). Its healthcheck runs `ipvalet-unifi
+healthcheck` (see [Health](#health)). Its only writable path is `/data`, a
 volume for the cache that any user can write to; a host folder mounted there
 instead must belong to the worker's user. The
 [Compose example](../../deploy/README.md#running-as-another-user) runs it next

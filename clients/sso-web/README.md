@@ -243,7 +243,9 @@ docker build -t ip-valet-sso-web clients/sso-web/
 Built from `gcr.io/distroless/static-debian12:nonroot`. It runs as a non-root
 user, uid and gid 65532, or as any other you give it (`docker run --user
 1000:1000`, or `user:` in Compose). It needs no writable filesystem and
-exposes 8091 (the site) and 8092 (detection, when enabled).
+exposes 8091 (the site) and 8092 (detection, when enabled). Its healthcheck
+runs `ipvalet-sso-web healthcheck`, which asks `/healthz` on
+`IPVALET_SSO_LISTEN_ADDR`, as the image has no shell.
 
 ## Development
 

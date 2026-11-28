@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/PatrickH298/ip-valet/clients/sso-web/internal/config"
+	"github.com/PatrickH298/ip-valet/clients/sso-web/internal/healthcheck"
 	"github.com/PatrickH298/ip-valet/clients/sso-web/internal/idp"
 	"github.com/PatrickH298/ip-valet/clients/sso-web/internal/ipvalet"
 	"github.com/PatrickH298/ip-valet/clients/sso-web/internal/rules"
@@ -35,21 +36,24 @@ var (
 type Env struct {
 	Stdout io.Writer
 	Stderr io.Writer
+	Getenv func(string) (string, bool)
 	Config func() (config.Config, error)
 }
 
 // OS returns the real process environment.
 func OS() Env {
-	return Env{Stdout: os.Stdout, Stderr: os.Stderr, Config: config.FromEnvironment}
+	return Env{Stdout: os.Stdout, Stderr: os.Stderr, Getenv: os.LookupEnv, Config: config.FromEnvironment}
 }
 
 const usage = `usage: ipvalet-sso-web [command]
 
 commands:
   serve    serve the site (default)
-  check    check the configuration, the identity provider and the API key,
-           and list the rules
-  version  print the version
+  check        check the configuration, the identity provider and the API key,
+               and list the rules
+  healthcheck  exit 0 if the site running here answers (for the container's
+               HEALTHCHECK)
+  version      print the version
 `
 
 // Main runs a command and returns the exit code.
@@ -67,6 +71,19 @@ func Main(ctx context.Context, args []string, env Env) int {
 		return serve(ctx, env)
 	case "check":
 		return check(ctx, env)
+	case "healthcheck":
+		// Only the listen address is read, so other settings never fail it.
+		addr := ":8091"
+		if env.Getenv != nil {
+			if v, ok := env.Getenv("IPVALET_SSO_LISTEN_ADDR"); ok && strings.TrimSpace(v) != "" {
+				addr = strings.TrimSpace(v)
+			}
+		}
+		if err := healthcheck.Check(addr, "/healthz"); err != nil {
+			fmt.Fprintln(env.Stderr, "unhealthy:", err)
+			return 1
+		}
+		return 0
 	case "version":
 		fmt.Fprintf(env.Stdout, "ipvalet-sso-web %s (commit %s, built %s)\n", Version, Commit, Date)
 		return 0

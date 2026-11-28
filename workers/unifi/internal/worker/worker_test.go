@@ -378,3 +378,48 @@ func TestCheckChangesNothing(t *testing.T) {
 		t.Fatal("check changed something")
 	}
 }
+
+// The worker is healthy while a pass succeeded within the window, three sync
+// intervals and at least five minutes, and while it is starting.
+func TestHealth(t *testing.T) {
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	w, err := New(Options{Config: config.Config{SyncInterval: time.Minute}, Now: func() time.Time { return now },
+		Log: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(wantCode int, want string) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		w.HealthHandler().ServeHTTP(rec, httptest.NewRequest("GET", "/healthz", nil))
+		if rec.Code != wantCode || !strings.Contains(rec.Body.String(), want) {
+			t.Fatalf("%d %q, want %d %q", rec.Code, rec.Body.String(), wantCode, want)
+		}
+	}
+	if w.HealthWindow() != 5*time.Minute {
+		t.Fatal(w.HealthWindow())
+	}
+	check(200, "starting, 0s ago")
+	now = now.Add(4 * time.Minute)
+	w.record(Result{Err: fmt.Errorf("controller down")})
+	check(200, "not in sync since the start 4m0s ago: controller down")
+	now = now.Add(2 * time.Minute)
+	check(503, "not in sync since the start 6m0s ago: controller down")
+
+	w.record(Result{FromAPI: true})
+	check(200, "in sync 0s ago")
+	now = now.Add(3 * time.Minute)
+	w.record(Result{Err: fmt.Errorf("list refused")})
+	check(200, "last in sync 3m0s ago; failing since: list refused")
+	now = now.Add(3 * time.Minute)
+	check(503, "last in sync 6m0s ago")
+
+	// Applying the cached desired state while the API is away still counts.
+	w.record(Result{FromAPI: false})
+	check(200, "from the cached desired state")
+
+	w.Config.SyncInterval = 10 * time.Minute
+	if w.HealthWindow() != 30*time.Minute {
+		t.Fatal(w.HealthWindow())
+	}
+}

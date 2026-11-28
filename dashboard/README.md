@@ -2,8 +2,8 @@
 
 A web interface for the ip-valet admin API: realms and their rules, workers
 and their subscriptions, clients, keys, entries, the audit log and worker
-health. It is one Go binary that calls the API server's admin listener with
-its own admin key. The only data it keeps is its login. The
+health. It is one Go binary that calls the API server's admin API
+(`/v1/admin/`) with its own admin key. The only data it keeps is its login. The
 [dashboard design](../docs/dashboard.md) explains how it works and why.
 
 Pages are server-rendered HTML with no JavaScript. Anything that changes
@@ -21,6 +21,7 @@ ipvalet-dashboard [command]
 | --- | --- |
 | `serve` (default) | Serves the dashboard until SIGTERM or SIGINT |
 | `reset-login` | Deletes the saved login, so the dashboard starts again from the default login; restart it afterwards |
+| `healthcheck` | Exits 0 if the dashboard running here answers `/healthz` on `IPVALET_DASHBOARD_LISTEN_ADDR`, for the image's `HEALTHCHECK` |
 | `version` | Prints the version, commit and build date |
 
 ## Signing in
@@ -67,7 +68,7 @@ names the variable.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `IPVALET_DASHBOARD_API_URL` | required | The API server's admin listener, for example `http://api:8081` |
+| `IPVALET_DASHBOARD_API_URL` | required | The API server, for example `http://api:8080`. A reverse proxy in between must let the dashboard reach `/v1/admin/` |
 | `IPVALET_DASHBOARD_API_KEY` *(secret)* | required | The admin key the dashboard uses; give it its own, with an expiry |
 | `IPVALET_DASHBOARD_DATA_DIR` | `/data` | Writable directory for the login (`login.json`); keep it on a persistent volume |
 | `IPVALET_DASHBOARD_LISTEN_ADDR` | `:8090` | Address the dashboard listens on (plain HTTP) |
@@ -84,9 +85,10 @@ names the variable.
 | `IPVALET_DASHBOARD_SHUTDOWN_TIMEOUT` | `15s` | Grace period for in-flight requests on shutdown |
 | `IPVALET_DASHBOARD_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 
-At startup the dashboard calls the API. A refused key, or a URL that points at
-the main listener instead of the admin one, stops it. An API server that is
-not up yet is only a warning; pages say so until it answers.
+At startup the dashboard calls the API. A refused key, a wrong path in the
+URL, or a reverse proxy that refuses it `/v1/admin/` stops it, with an error
+that says which. An API server that is not up yet is only a warning; pages
+say so until it answers.
 
 `GET /healthz` returns 200 `ok` without signing in. Logs are JSON on stdout:
 one line per request with the path, status, duration, user and client address.
@@ -104,7 +106,8 @@ docker build -t ip-valet-dashboard \
 
 The image is built from `gcr.io/distroless/static-debian12:nonroot`. It runs as
 a non-root user, uid and gid 65532, or as any other you give it (`docker run
---user 1000:1000`, or `user:` in Compose), and exposes 8090. Its only
+--user 1000:1000`, or `user:` in Compose), and exposes 8090. Its healthcheck
+runs `ipvalet-dashboard healthcheck`, as the image has no shell. Its only
 writable path is `/data`, a volume any user can write to; the login file
 there is readable only by the user that wrote it. A host folder mounted there
 instead must belong to the dashboard's user. The

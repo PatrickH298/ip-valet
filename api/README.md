@@ -7,7 +7,10 @@ clients build against is [`spec/openapi.yaml`](../spec/openapi.yaml). The
 [implementation spec](../docs/api-server-spec.md) describes this server in
 detail.
 
-It serves plain HTTP; for TLS, put a reverse proxy in front of it. All
+It serves plain HTTP on one port; for TLS, put a reverse proxy in front of
+it. The path tells the parts apart: the admin API is under `/v1/admin/` and
+metrics are at `/metrics`, so the proxy can limit who reaches each
+([Deployment](../deploy/README.md#exposing-the-api) has examples). All
 configuration comes from environment variables, and the server reads no config
 file. It creates its database on first start if the database does not exist
 and its role may create databases, then runs its migrations.
@@ -24,6 +27,7 @@ ipvalet-api [command]
 | `migrate` | Runs migrations and exits |
 | `create-admin-key --name <name> [--expires <duration>]` | Inserts an admin key and prints the full key once to stdout |
 | `hash-key` | Reads a key on stdin and prints the value for `IPVALET_ADMIN_KEY_HASH` |
+| `healthcheck` | Exits 0 if the server running here answers `/readyz` on `IPVALET_LISTEN_ADDR`, for the image's `HEALTHCHECK` |
 | `version` | Prints the version, commit and build date |
 
 Migrations run under a Postgres session advisory lock, so several instances can
@@ -77,9 +81,8 @@ Durations use Go syntax (`90s`, `15m`, `36h`) plus a `d` suffix for whole days
 | --- | --- | --- |
 | `IPVALET_DATABASE_URL` *(secret)* | required | Postgres connection string (Postgres 16 or newer). A database that does not exist is created, if the role may create databases |
 | `IPVALET_DB_MAX_CONNS` | `10` | Pool size; one more connection is held for `LISTEN` |
-| `IPVALET_LISTEN_ADDR` | `:8080` | Address the client and worker API listens on (plain HTTP) |
-| `IPVALET_ADMIN_LISTEN_ADDR` | `:8081` | Address the admin API (`/v1/admin/*`) listens on. Empty serves it on `IPVALET_LISTEN_ADDR` instead |
-| `IPVALET_METRICS_ADDR` | `:9090` | Address for `/metrics`; empty disables metrics |
+| `IPVALET_LISTEN_ADDR` | `:8080` | Address the server listens on (plain HTTP), for everything: the client, worker and admin APIs, health and metrics |
+| `IPVALET_METRICS` | `false` | Serve Prometheus metrics at `/metrics`. They need no key, so let only your Prometheus reach them |
 | `IPVALET_ADMIN_KEY` *(secret)* | unset | An admin key accepted in addition to database keys |
 | `IPVALET_ADMIN_KEY_HASH` | unset | Alternative to `IPVALET_ADMIN_KEY`: `<keyid>:<hex sha256 of secret>` from `hash-key`. Setting both is an error. |
 | `IPVALET_DEFAULT_TTL` | `30d` | Max TTL of the TTL rule seeded into each new realm |
@@ -100,15 +103,20 @@ Durations use Go syntax (`90s`, `15m`, `36h`) plus a `d` suffix for whole days
 `IPVALET_DEFAULT_*` values are used only when a new realm is seeded. Changing
 them later does not alter existing rules.
 
-## Endpoints without authentication
+`IPVALET_ADMIN_LISTEN_ADDR` and `IPVALET_METRICS_ADDR`, from when the admin
+API and metrics had ports of their own, are ignored with a warning at start.
+Metrics are now off unless `IPVALET_METRICS` is `true`.
 
-These are served on both the main and the admin listener:
+## Endpoints without authentication
 
 - `GET /healthz` returns 200 `ok` whenever the process is serving.
 - `GET /readyz` returns 200 when `SELECT 1` succeeds within 2 s and the
   `LISTEN` connection is up. Otherwise it returns 503. The database check is
-  reused for a second, so probes cost at most one query per second.
-- `GET /metrics` is served on its own listener, `IPVALET_METRICS_ADDR`.
+  reused for a second, so probes cost at most one query per second. The
+  image's healthcheck asks it.
+- `GET /metrics` returns Prometheus metrics when `IPVALET_METRICS` is
+  `true` (it is off by default). They name realms and workers, so let only
+  your Prometheus reach them.
 
 Logs are JSON on stdout: one access line per request with the method, route
 pattern, status, duration, actor, the person an admin key acted for
@@ -129,8 +137,8 @@ docker build -t ip-valet-api \
 The image is built from `gcr.io/distroless/static-debian12:nonroot`. It runs as
 a non-root user, uid and gid 65532, or as any other you give it (`docker run
 --user 1000:1000`, or `user:` in Compose). It needs no writable filesystem
-and exposes 8080 (client and worker API), 8081 (admin API) and 9090
-(metrics). For a Compose setup with Postgres and the dashboard, see
+and exposes 8080. Its healthcheck runs `ipvalet-api healthcheck`, as the
+image has no shell. For a Compose setup with Postgres and the dashboard, see
 [`deploy/`](../deploy/README.md).
 
 ## Development

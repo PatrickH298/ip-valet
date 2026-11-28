@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-// Client calls one API server's main listener.
+// Client calls one API server's client API.
 type Client struct {
 	base *url.URL
 	key  string

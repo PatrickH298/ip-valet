@@ -206,7 +206,14 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		s.Log.Error("API server unreachable", "error", err.Error())
 		s.errorPage(w, r, http.StatusBadGateway, "API server unreachable",
 			"The dashboard could not reach the API server. Check that it is running and that "+
-				"IPVALET_DASHBOARD_API_URL points at its admin listener.")
+				"IPVALET_DASHBOARD_API_URL points at it.")
+	case errors.As(err, &ae) && ae.Code == api.UnexpectedResponse &&
+		(ae.Status == http.StatusUnauthorized || ae.Status == http.StatusForbidden):
+		// Not the API server's error format: a proxy in front of it refused.
+		s.Log.Error("something in front of the API server refused the admin API", "status", ae.Status)
+		s.errorPage(w, r, http.StatusBadGateway, "Admin API refused",
+			fmt.Sprintf("Something between the dashboard and the API server, such as a reverse proxy, answered %d. "+
+				"It must let the dashboard reach /v1/admin/.", ae.Status))
 	case errors.As(err, &ae) && (ae.Status == http.StatusUnauthorized || ae.Status == http.StatusForbidden):
 		s.Log.Error("API server refused the dashboard's key", "status", ae.Status, "code", ae.Code,
 			"request_id", ae.RequestID)
