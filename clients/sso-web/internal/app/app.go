@@ -20,6 +20,7 @@ import (
 	"github.com/PatrickH298/ip-valet/clients/sso-web/internal/ipvalet"
 	"github.com/PatrickH298/ip-valet/clients/sso-web/internal/rules"
 	"github.com/PatrickH298/ip-valet/clients/sso-web/internal/seal"
+	"github.com/PatrickH298/ip-valet/clients/sso-web/internal/tlsclient"
 	"github.com/PatrickH298/ip-valet/clients/sso-web/internal/web"
 )
 
@@ -139,7 +140,11 @@ func Start(ctx context.Context, cfg config.Config, log *slog.Logger) (*Site, err
 			"only the address of each person's own connection is detected")
 	}
 	sealer := seal.New()
-	client := ipvalet.New(cfg.APIURL, cfg.APIKey, cfg.APITimeout)
+	tlsConf, err := tlsclient.Build(cfg.APITLS, log)
+	if err != nil {
+		return nil, fmt.Errorf("TLS for the API: %w", err)
+	}
+	client := ipvalet.New(cfg.APIURL, cfg.APIKey, cfg.APITimeout, tlsConf)
 	site := &Site{Sessions: web.NewSessions(cfg.SessionIdle, cfg.SessionMax), log: log}
 	w, err := web.New(web.Options{
 		API: client, Sessions: site.Sessions, Sealer: sealer, Rules: cfg.Rules, Log: log, Location: cfg.Location,
@@ -263,7 +268,16 @@ func check(ctx context.Context, env Env) int {
 	} else {
 		fmt.Fprintf(out, "\nIdentity provider: OK (%s)\n", provider.Name())
 	}
-	client := ipvalet.New(cfg.APIURL, cfg.APIKey, cfg.APITimeout)
+	if leaf, _ := cfg.APITLS.Check(); leaf != nil {
+		fmt.Fprintf(out, "API client certificate: %s, issued by %s, expires %s\n", leaf.Subject, leaf.Issuer,
+			leaf.NotAfter.UTC().Format(time.RFC3339))
+	}
+	tlsConf, err := tlsclient.Build(cfg.APITLS, log)
+	if err != nil {
+		fmt.Fprintln(out, "API: FAILED:", err)
+		return 1
+	}
+	client := ipvalet.New(cfg.APIURL, cfg.APIKey, cfg.APITimeout, tlsConf)
 	problems := checkRealms(cctx, client, cfg.Rules)
 	if len(problems) == 0 {
 		fmt.Fprintln(out, "API: OK (the client key may use every realm the rules name)")

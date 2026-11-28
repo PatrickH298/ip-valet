@@ -142,6 +142,9 @@ holds the value, such as a Docker secret.
 | `IPVALET_UNIFI_MIN_PREFIX_V6` | `48` | Broadest IPv6 prefix applied; broader ones are rejected |
 | `IPVALET_UNIFI_SYNC_INTERVAL` | `1m` | Sync at least this often, besides change signals and expiries |
 | `IPVALET_UNIFI_TIMEOUT` | `15s` | Timeout for each request to the API or the controller |
+| `IPVALET_UNIFI_API_CLIENT_CERT` *(or `_FILE`)* | none | Client certificate (PEM, with any intermediates) to present to an ingress in front of the API that requires one (mutual TLS). Needs an `https://` API URL. Read from a file, it is reloaded when the file changes |
+| `IPVALET_UNIFI_API_CLIENT_KEY` *(secret)* | none | The client certificate's private key (PEM); set with the certificate |
+| `IPVALET_UNIFI_API_CA` *(or `_FILE`)* | the system's | CA certificates (PEM) that sign the API's (or its ingress')'s server certificate, used instead of the system's |
 | `IPVALET_UNIFI_DATA_DIR` | `/data` | Writable directory for the cached desired state; empty keeps it in memory only |
 | `IPVALET_UNIFI_INSTANCE` | the host name | Name reported to the API, to tell processes sharing the worker's keys apart |
 | `IPVALET_UNIFI_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |

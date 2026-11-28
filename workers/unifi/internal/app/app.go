@@ -12,6 +12,7 @@ import (
 
 	"github.com/PatrickH298/ip-valet/workers/unifi/internal/config"
 	"github.com/PatrickH298/ip-valet/workers/unifi/internal/ipvalet"
+	"github.com/PatrickH298/ip-valet/workers/unifi/internal/tlsclient"
 	"github.com/PatrickH298/ip-valet/workers/unifi/internal/unifi"
 	"github.com/PatrickH298/ip-valet/workers/unifi/internal/worker"
 )
@@ -105,9 +106,13 @@ func Main(ctx context.Context, args []string, env Env) int {
 
 // New builds a worker from configuration.
 func New(cfg config.Config, log *slog.Logger) (*worker.Worker, error) {
+	tlsConf, err := tlsclient.Build(cfg.APITLS, log)
+	if err != nil {
+		return nil, fmt.Errorf("TLS for the API: %w", err)
+	}
 	return worker.New(worker.Options{
 		Config:  cfg,
-		API:     ipvalet.New(cfg.APIURL, cfg.APIKey, cfg.Timeout),
+		API:     ipvalet.New(cfg.APIURL, cfg.APIKey, cfg.Timeout, tlsConf),
 		UniFi:   unifi.New(cfg.ControllerURL, cfg.ControllerKey, cfg.VerifyTLS, cfg.Timeout, log),
 		Log:     log,
 		Version: Version,

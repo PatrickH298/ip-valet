@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/PatrickH298/ip-valet/clients/sso-web/internal/tlsclient/tlsclienttest"
 )
 
 // Two rules: staff go to office (whose own TTL rule allows staff 1 day),
@@ -373,4 +375,35 @@ func TestLiveStatus(t *testing.T) {
 	if resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(resp.Header.Get("Location"), "/login?next=") {
 		t.Fatalf("status without a session: %d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
+}
+
+// sso-web reaches the API through an ingress that requires a client
+// certificate; without one, the ingress turns it away.
+func TestThroughMutualTLSProxy(t *testing.T) {
+	if env.skip != "" {
+		t.Skip(env.skip)
+	}
+	serverCA, clientCA := tlsclienttest.NewCA(t, "ingress CA"), tlsclienttest.NewCA(t, "clients CA")
+	proxy := tlsclienttest.Proxy(t, env.apiPublic, serverCA, clientCA)
+	certPEM, keyPEM := clientCA.Issue(t, "sso-web", false)
+	idp := newFakeOIDC(t)
+	idp.signInAs("tia", "vpn-users")
+	vars := with(idp.env(), map[string]string{
+		"IPVALET_SSO_RULE_VPN": "group=vpn-users realm=vpn max_ttl=1d",
+		"IPVALET_SSO_API_URL":  proxy,
+		"IPVALET_SSO_API_CA":   string(serverCA.PEM),
+	})
+
+	s := startSite(t, with(vars, map[string]string{
+		"IPVALET_SSO_API_CLIENT_CERT": string(certPEM), "IPVALET_SSO_API_CLIENT_KEY": string(keyPEM)}))
+	b := newBrowser(t, "8.8.8.50")
+	b.get(s.base + "/")
+	p := b.post(s.base+"/register", s.base, url.Values{})
+	mustContain(t, p, "Registered", "8.8.8.50/32 in vpn, until")
+
+	s = startSite(t, vars)
+	b = newBrowser(t, "8.8.8.51")
+	b.get(s.base + "/")
+	p = b.post(s.base+"/register", s.base, url.Values{})
+	mustContain(t, p, "8.8.8.51/32 in vpn: The registration service is unavailable right now.")
 }

@@ -6,6 +6,7 @@ package ipvalet
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,9 +25,12 @@ type Client struct {
 }
 
 // New returns a client for the API at base, authenticating with key.
-func New(base *url.URL, key string, timeout time.Duration) *Client {
+// tlsConf, when not nil, sets the TLS for the connection: a client
+// certificate for a proxy that requires one, or CAs to trust.
+func New(base *url.URL, key string, timeout time.Duration, tlsConf *tls.Config) *Client {
 	return &Client{base: base, key: key, http: &http.Client{
-		Timeout: timeout,
+		Timeout:   timeout,
+		Transport: transport(tlsConf),
 		// The API never redirects; refuse to follow one with the key.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
@@ -241,4 +245,14 @@ func (c *Client) DeleteEntry(ctx context.Context, id string) (Entry, error) {
 // *Error such as 403 realm_not_allowed or 401 for a refused key.
 func (c *Client) CheckRealm(ctx context.Context, realm string) error {
 	return c.do(ctx, http.MethodGet, "/v1/entries", url.Values{"realm": {realm}, "limit": {"1"}}, nil, &page{})
+}
+
+// transport is the HTTP transport for API calls: the default one, with tlsConf
+// (a client certificate, or CAs to trust) when it is not nil.
+func transport(tlsConf *tls.Config) *http.Transport {
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	if tlsConf != nil {
+		tr.TLSClientConfig = tlsConf
+	}
+	return tr
 }
