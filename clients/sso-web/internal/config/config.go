@@ -18,6 +18,7 @@ import (
 
 	"github.com/PatrickH298/ip-valet/clients/sso-web/internal/httpx"
 	"github.com/PatrickH298/ip-valet/clients/sso-web/internal/rules"
+	"github.com/PatrickH298/ip-valet/clients/sso-web/internal/tlsclient"
 )
 
 // Sign-in providers.
@@ -54,8 +55,9 @@ type Config struct {
 	Title            string
 	Message          string // shown at the top of the page; "" = none
 
-	APIURL     *url.URL // the API server's main listener
-	APIKey     string   // a client key
+	APIURL     *url.URL         // the API server's main listener
+	APIKey     string           // a client key
+	APITLS     tlsclient.Config // client certificate and CA for the API connection (mutual TLS)
 	APITimeout time.Duration
 
 	Provider string
@@ -232,6 +234,19 @@ func Load(getenv Getenv, read ReadFile, environ Environ) (Config, error) {
 		l.fail("IPVALET_SSO_API_KEY", "required (a client key whose client is bound to every realm the rules name)")
 	}
 	c.APITimeout = l.positiveDuration("IPVALET_SSO_API_TIMEOUT", "10s")
+	c.APITLS = tlsclient.Config{Cert: l.pemSource("IPVALET_SSO_API_CLIENT_CERT"), Key: l.pemSource("IPVALET_SSO_API_CLIENT_KEY"),
+		CA: l.pemSource("IPVALET_SSO_API_CA")}
+	if c.APITLS.CA.Set() {
+		if _, err := (tlsclient.Config{CA: c.APITLS.CA}).Check(); err != nil {
+			l.fail("IPVALET_SSO_API_CA", "%v", err)
+		}
+	}
+	if _, err := (tlsclient.Config{Cert: c.APITLS.Cert, Key: c.APITLS.Key}).Check(); err != nil {
+		l.fail("IPVALET_SSO_API_CLIENT_CERT", "%v", err)
+	}
+	if c.APITLS.Enabled() && c.APIURL != nil && c.APIURL.Scheme != "https" {
+		l.fail("IPVALET_SSO_API_URL", "must be an https URL when a client certificate or CA is set for it")
+	}
 
 	c.Provider = strings.ToLower(l.required("IPVALET_SSO_PROVIDER", "oidc or saml"))
 	switch c.Provider {
@@ -423,4 +438,29 @@ func ParseDuration(s string) (time.Duration, error) {
 		return 0, fmt.Errorf("invalid duration %q", s)
 	}
 	return d, nil
+}
+
+// pemSource reads a PEM value from NAME, or from the file NAME_FILE, whose
+// path is kept so that a renewed file can be reloaded. A value written with
+// \n escapes on one line is accepted too.
+func (l *loader) pemSource(name string) tlsclient.Source {
+	v, okV := l.get(name)
+	f, okF := l.get(name + "_FILE")
+	switch {
+	case okV && okF:
+		l.fail(name, "set either %s or %s_FILE, not both", name, name)
+	case okF && strings.TrimSpace(f) != "":
+		b, err := l.read(f)
+		if err != nil {
+			l.fail(name+"_FILE", "cannot read file: %v", err)
+			return tlsclient.Source{}
+		}
+		return tlsclient.Source{Path: f, PEM: b}
+	case okV && strings.TrimSpace(v) != "":
+		if !strings.Contains(v, "\n") {
+			v = strings.ReplaceAll(v, `\n`, "\n")
+		}
+		return tlsclient.Source{PEM: []byte(v)}
+	}
+	return tlsclient.Source{}
 }

@@ -15,14 +15,16 @@ import (
 	"time"
 
 	"github.com/PatrickH298/ip-valet/dashboard/internal/auth"
+	"github.com/PatrickH298/ip-valet/dashboard/internal/tlsclient"
 )
 
 // Config is the validated dashboard configuration.
 type Config struct {
 	ListenAddr string
 
-	APIURL     *url.URL // the API server's admin listener, without a trailing slash
-	APIKey     string   // the admin key the dashboard uses
+	APIURL     *url.URL         // the API server's admin listener, without a trailing slash
+	APIKey     string           // the admin key the dashboard uses
+	APITLS     tlsclient.Config // client certificate and CA for the API connection (mutual TLS)
 	APITimeout time.Duration
 
 	DataDir     string          // holds the local login
@@ -149,6 +151,19 @@ func Load(getenv Getenv, read ReadFile) (Config, error) {
 		l.fail("IPVALET_DASHBOARD_API_KEY", "required (an admin key; IPVALET_DASHBOARD_API_KEY_FILE is preferred)")
 	}
 	c.APITimeout = l.positiveDuration("IPVALET_DASHBOARD_API_TIMEOUT", "10s")
+	c.APITLS = tlsclient.Config{Cert: l.pemSource("IPVALET_DASHBOARD_API_CLIENT_CERT"), Key: l.pemSource("IPVALET_DASHBOARD_API_CLIENT_KEY"),
+		CA: l.pemSource("IPVALET_DASHBOARD_API_CA")}
+	if c.APITLS.CA.Set() {
+		if _, err := (tlsclient.Config{CA: c.APITLS.CA}).Check(); err != nil {
+			l.fail("IPVALET_DASHBOARD_API_CA", "%v", err)
+		}
+	}
+	if _, err := (tlsclient.Config{Cert: c.APITLS.Cert, Key: c.APITLS.Key}).Check(); err != nil {
+		l.fail("IPVALET_DASHBOARD_API_CLIENT_CERT", "%v", err)
+	}
+	if c.APITLS.Enabled() && c.APIURL != nil && c.APIURL.Scheme != "https" {
+		l.fail("IPVALET_DASHBOARD_API_URL", "must be an https URL when a client certificate or CA is set for it")
+	}
 
 	c.DataDir = DataDir(getenv)
 	if c.DataDir == "" {
@@ -269,4 +284,29 @@ func ParseDuration(s string) (time.Duration, error) {
 		return 0, fmt.Errorf("invalid duration %q", s)
 	}
 	return d, nil
+}
+
+// pemSource reads a PEM value from NAME, or from the file NAME_FILE, whose
+// path is kept so that a renewed file can be reloaded. A value written with
+// \n escapes on one line is accepted too.
+func (l *loader) pemSource(name string) tlsclient.Source {
+	v, okV := l.get(name)
+	f, okF := l.get(name + "_FILE")
+	switch {
+	case okV && okF:
+		l.fail(name, "set either %s or %s_FILE, not both", name, name)
+	case okF && strings.TrimSpace(f) != "":
+		b, err := l.read(f)
+		if err != nil {
+			l.fail(name+"_FILE", "cannot read file: %v", err)
+			return tlsclient.Source{}
+		}
+		return tlsclient.Source{Path: f, PEM: b}
+	case okV && strings.TrimSpace(v) != "":
+		if !strings.Contains(v, "\n") {
+			v = strings.ReplaceAll(v, `\n`, "\n")
+		}
+		return tlsclient.Source{PEM: []byte(v)}
+	}
+	return tlsclient.Source{}
 }

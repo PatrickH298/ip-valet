@@ -201,6 +201,81 @@ over HTTPS, directly or through a proxy that sends `X-Forwarded-Proto`
 (`IPVALET_DASHBOARD_SECURE_COOKIES=auto`, the default). Set it to `true` or
 `false` to decide yourself.
 
+## Mutual TLS to the API
+
+The API server speaks plain HTTP. To require client certificates
+(mutual TLS), put an ingress, such as a reverse proxy, in front of it that
+checks them. Then give each component a certificate of its own, and point
+its API URL at the ingress over `https://`.
+
+| Component | Settings | API listener |
+| --- | --- | --- |
+| Dashboard | `IPVALET_DASHBOARD_API_CLIENT_CERT`, `_CLIENT_KEY` and, for a private CA, `_CA` | admin (8081) |
+| UniFi worker | `IPVALET_UNIFI_API_CLIENT_CERT`, `_CLIENT_KEY`, `_CA` | main (8080) |
+| sso-web | `IPVALET_SSO_API_CLIENT_CERT`, `_CLIENT_KEY`, `_CA` | main (8080) |
+
+**The values.** Each is PEM, set inline or as a file (`_FILE`). The CA
+setting holds the CAs that sign the ingress's own certificate, used instead
+of the system's.
+
+**Renewals.** A certificate and key read from files are reloaded when the
+files change, so short-lived certificates renew without a restart.
+
+- **Mount the directory.** Mount the directory that holds them
+  (`./certs/unifi:/certs:ro`), not the files themselves. A renewal usually
+  replaces a file, and a single-file mount, Compose secrets included, keeps
+  showing the old one.
+- **Logs.** Each component logs the certificate it presents and each renewal
+  it loads. It warns when the certificate expires within 14 days.
+
+**An nginx example.** The worker's and the clients' event streams are
+long-lived responses, so the proxy must not buffer them, and must let them
+stay open:
+
+```nginx
+# The main listener, for the UniFi worker and sso-web.
+server {
+    listen 443 ssl;
+    server_name api.example.com;
+    ssl_certificate        /etc/nginx/tls/api.crt;
+    ssl_certificate_key    /etc/nginx/tls/api.key;
+    ssl_client_certificate /etc/nginx/tls/clients-ca.crt;  # signs the components' certificates
+    ssl_verify_client      on;
+
+    location / {
+        proxy_pass http://api:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_buffering off;       # event streams
+        proxy_read_timeout 1h;
+    }
+}
+
+# The admin listener, for the dashboard.
+server {
+    listen 443 ssl;
+    server_name admin-api.example.com;
+    ssl_certificate        /etc/nginx/tls/admin-api.crt;
+    ssl_certificate_key    /etc/nginx/tls/admin-api.key;
+    ssl_client_certificate /etc/nginx/tls/clients-ca.crt;
+    ssl_verify_client      on;
+
+    location / {
+        proxy_pass http://api:8081;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+}
+```
+
+**Other ways in.** Anything that still reaches the API's own ports bypasses
+the ingress. Where those ports are published is up to you.
+
+**Client addresses.** Set `IPVALET_TRUSTED_PROXIES` to the ingress's address,
+so the API takes callers' addresses from it alone.
+
 ## Operating
 
 - **Lost dashboard password.** Reset the login to `admin` / `admin`, then sign

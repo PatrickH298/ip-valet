@@ -151,7 +151,7 @@ func (h *harness) newWorker() *Worker {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	uc := unifi.New(h.cfg.ControllerURL, h.cfg.ControllerKey, true, h.cfg.Timeout, log)
 	uc.Backoff = func(int) time.Duration { return time.Millisecond }
-	w, err := New(Options{Config: h.cfg, API: ipvalet.New(h.cfg.APIURL, h.cfg.APIKey, h.cfg.Timeout), UniFi: uc,
+	w, err := New(Options{Config: h.cfg, API: ipvalet.New(h.cfg.APIURL, h.cfg.APIKey, h.cfg.Timeout, nil), UniFi: uc,
 		Log: log, Version: "test", Now: func() time.Time { return h.now }})
 	if err != nil {
 		h.t.Fatal(err)

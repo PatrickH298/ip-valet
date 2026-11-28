@@ -135,6 +135,17 @@ services:
       # IPVALET_DASHBOARD_LISTEN_ADDR: ":8090"
       # Timeout for each call to the API server.
       # IPVALET_DASHBOARD_API_TIMEOUT: 10s
+      # Mutual TLS to the API, for an ingress in front of it that requires
+      # a client certificate (the API URL must then be https://): this
+      # dashboard's certificate and key, and the CA certificates that sign the
+      # ingress's own certificate when the system's do not (a CA may also be
+      # set alone). PEM, inline or as files. Files are reloaded when they
+      # change, so certificates renew without a restart; mount the directory
+      # that holds them (see volumes below), not the files themselves.
+      # IPVALET_DASHBOARD_API_CLIENT_CERT_FILE: /certs/client.crt
+      # (secret) The certificate's private key.
+      # IPVALET_DASHBOARD_API_CLIENT_KEY_FILE: /certs/client.key
+      # IPVALET_DASHBOARD_API_CA_FILE: /certs/ca.crt
       # Writable directory that holds the dashboard's login (login.json).
       # IPVALET_DASHBOARD_DATA_DIR: /data
       # When session cookies are marked Secure: auto (when the browser reached
@@ -160,6 +171,8 @@ services:
     volumes:
       # The login (admin / admin until you change it on first sign-in).
       - dashboard-data:/data
+      # Client certificate and CA for mutual TLS to the API (see above).
+      # - ./certs/dashboard:/certs:ro
     ports:
       - "8090:8090" # dashboard
 
@@ -223,6 +236,17 @@ services:
       # IPVALET_UNIFI_SYNC_INTERVAL: 1m
       # Timeout for each request to the API or the controller.
       # IPVALET_UNIFI_TIMEOUT: 15s
+      # Mutual TLS to the API, for an ingress in front of it that requires
+      # a client certificate (the API URL must then be https://): this
+      # worker's certificate and key, and the CA certificates that sign the
+      # ingress's own certificate when the system's do not (a CA may also be
+      # set alone). PEM, inline or as files. Files are reloaded when they
+      # change, so certificates renew without a restart; mount the directory
+      # that holds them (see volumes below), not the files themselves.
+      # IPVALET_UNIFI_API_CLIENT_CERT_FILE: /certs/client.crt
+      # (secret) The certificate's private key.
+      # IPVALET_UNIFI_API_CLIENT_KEY_FILE: /certs/client.key
+      # IPVALET_UNIFI_API_CA_FILE: /certs/ca.crt
       # Writable directory for the cached desired state, so entries still expire
       # on time while the API is down, across restarts too. Empty keeps it in memory.
       # IPVALET_UNIFI_DATA_DIR: /data
@@ -235,6 +259,8 @@ services:
     volumes:
       # The cached desired state.
       - unifi-data:/data
+      # Client certificate and CA for mutual TLS to the API (see above).
+      # - ./certs/unifi:/certs:ro
 
   sso-web:
     image: ghcr.io/patrickh298/ip-valet-sso-web:main # built from main; pin a release tag once there is one
@@ -363,6 +389,17 @@ services:
       # IPVALET_SSO_LOGOUT_URL: ""
       # Timeout for each call to the API server.
       # IPVALET_SSO_API_TIMEOUT: 10s
+      # Mutual TLS to the API, for an ingress in front of it that requires
+      # a client certificate (the API URL must then be https://): this
+      # site's certificate and key, and the CA certificates that sign the
+      # ingress's own certificate when the system's do not (a CA may also be
+      # set alone). PEM, inline or as files. Files are reloaded when they
+      # change, so certificates renew without a restart; mount the directory
+      # that holds them (see volumes below), not the files themselves.
+      # IPVALET_SSO_API_CLIENT_CERT_FILE: /certs/client.crt
+      # (secret) The certificate's private key.
+      # IPVALET_SSO_API_CLIENT_KEY_FILE: /certs/client.key
+      # IPVALET_SSO_API_CA_FILE: /certs/ca.crt
       # IANA time zone for the times pages show.
       # IPVALET_SSO_TIMEZONE: UTC
       # How long shutdown waits for requests in flight.
@@ -370,6 +407,9 @@ services:
       # Log level: debug, info, warn or error.
       # IPVALET_SSO_LOG_LEVEL: info
     # secrets: [sso_web_key, sso_web_oidc_secret]
+    # Client certificate and CA for mutual TLS to the API (see above).
+    # volumes:
+    #   - ./certs/sso-web:/certs:ro
     ports:
       - "8091:8091" # the site
       # - "8092:8092" # address detection, with IPVALET_SSO_DETECT_LISTEN_ADDR

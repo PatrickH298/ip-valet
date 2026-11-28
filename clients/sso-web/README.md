@@ -200,6 +200,26 @@ logs a warning at start while it is unset. Set it to your proxy's address or
 subnet, or to `none` when there is no proxy. If an untrusted peer sends
 `X-Forwarded-For` (your proxy, not yet listed), sso-web logs that once.
 
+## Mutual TLS to the API
+
+When the API sits behind an ingress that requires client certificates, give
+sso-web its own certificate. `IPVALET_SSO_API_URL` must then be `https://`.
+
+| Setting | Holds |
+| --- | --- |
+| `IPVALET_SSO_API_CLIENT_CERT` (or `_FILE`) | the client certificate (PEM) |
+| `IPVALET_SSO_API_CLIENT_KEY` (or `_FILE`) | its private key (PEM) |
+| `IPVALET_SSO_API_CA` (or `_FILE`) | the CAs that sign the ingress's certificate, when the system's do not |
+
+- **Renewals:** certificates read from files are reloaded when the files
+  change.
+- **Startup:** the site logs the certificate it presents, and warns when it
+  expires within 14 days.
+- **`check`:** shows the certificate.
+
+[Deployment](../../deploy/README.md#mutual-tls-to-the-api) has an ingress
+example.
+
 ## Security notes
 
 - **Sessions:** held in memory for 1 hour idle and 12 hours in all, by default.

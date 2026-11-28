@@ -18,6 +18,7 @@ import (
 	"github.com/PatrickH298/ip-valet/dashboard/internal/api"
 	"github.com/PatrickH298/ip-valet/dashboard/internal/auth"
 	"github.com/PatrickH298/ip-valet/dashboard/internal/config"
+	"github.com/PatrickH298/ip-valet/dashboard/internal/tlsclient"
 	"github.com/PatrickH298/ip-valet/dashboard/internal/web"
 )
 
@@ -132,7 +133,11 @@ func Start(ctx context.Context, cfg config.Config, log *slog.Logger) (*Dashboard
 	if err != nil {
 		return nil, fmt.Errorf("IPVALET_DASHBOARD_DATA_DIR: %w", err)
 	}
-	client := api.New(cfg.APIURL, cfg.APIKey, cfg.APITimeout)
+	tlsConf, err := tlsclient.Build(cfg.APITLS, log)
+	if err != nil {
+		return nil, fmt.Errorf("TLS for the API: %w", err)
+	}
+	client := api.New(cfg.APIURL, cfg.APIKey, cfg.APITimeout, tlsConf)
 	d := &Dashboard{Throttle: auth.NewThrottle(cfg.LoginFailuresPerMinute),
 		Sessions: auth.NewSessions(cfg.SessionIdle, cfg.SessionMax), log: log}
 

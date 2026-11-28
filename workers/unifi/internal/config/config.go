@@ -15,12 +15,14 @@ import (
 	"time"
 
 	"github.com/PatrickH298/ip-valet/workers/unifi/internal/rules"
+	"github.com/PatrickH298/ip-valet/workers/unifi/internal/tlsclient"
 )
 
 // Config is the validated configuration.
 type Config struct {
-	APIURL *url.URL // the ip-valet API's main listener
-	APIKey string   // the worker key
+	APIURL *url.URL         // the ip-valet API's main listener
+	APIKey string           // the worker key
+	APITLS tlsclient.Config // client certificate and CA for the API connection (mutual TLS)
 
 	ControllerURL *url.URL // the UniFi Network integration API
 	ControllerKey string
@@ -208,6 +210,19 @@ func Load(getenv Getenv, read ReadFile, environ Environ, hostname func() (string
 
 	c.SyncInterval = l.duration("IPVALET_UNIFI_SYNC_INTERVAL", "1m", 5*time.Second)
 	c.Timeout = l.duration("IPVALET_UNIFI_TIMEOUT", "15s", time.Second)
+	c.APITLS = tlsclient.Config{Cert: l.pemSource("IPVALET_UNIFI_API_CLIENT_CERT"), Key: l.pemSource("IPVALET_UNIFI_API_CLIENT_KEY"),
+		CA: l.pemSource("IPVALET_UNIFI_API_CA")}
+	if c.APITLS.CA.Set() {
+		if _, err := (tlsclient.Config{CA: c.APITLS.CA}).Check(); err != nil {
+			l.fail("IPVALET_UNIFI_API_CA", "%v", err)
+		}
+	}
+	if _, err := (tlsclient.Config{Cert: c.APITLS.Cert, Key: c.APITLS.Key}).Check(); err != nil {
+		l.fail("IPVALET_UNIFI_API_CLIENT_CERT", "%v", err)
+	}
+	if c.APITLS.Enabled() && c.APIURL != nil && c.APIURL.Scheme != "https" {
+		l.fail("IPVALET_UNIFI_API_URL", "must be an https URL when a client certificate or CA is set for it")
+	}
 	c.DataDir = l.raw("IPVALET_UNIFI_DATA_DIR", "/data")
 	c.Instance = strings.TrimSpace(l.raw("IPVALET_UNIFI_INSTANCE", ""))
 	if c.Instance == "" {
@@ -237,4 +252,29 @@ func Load(getenv Getenv, read ReadFile, environ Environ, hostname func() (string
 		return Config{}, errors.Join(l.errs...)
 	}
 	return c, nil
+}
+
+// pemSource reads a PEM value from NAME, or from the file NAME_FILE, whose
+// path is kept so that a renewed file can be reloaded. A value written with
+// \n escapes on one line is accepted too.
+func (l *loader) pemSource(name string) tlsclient.Source {
+	v, okV := l.get(name)
+	f, okF := l.get(name + "_FILE")
+	switch {
+	case okV && okF:
+		l.fail(name, "set either %s or %s_FILE, not both", name, name)
+	case okF && strings.TrimSpace(f) != "":
+		b, err := l.read(f)
+		if err != nil {
+			l.fail(name+"_FILE", "cannot read file: %v", err)
+			return tlsclient.Source{}
+		}
+		return tlsclient.Source{Path: f, PEM: b}
+	case okV && strings.TrimSpace(v) != "":
+		if !strings.Contains(v, "\n") {
+			v = strings.ReplaceAll(v, `\n`, "\n")
+		}
+		return tlsclient.Source{PEM: []byte(v)}
+	}
+	return tlsclient.Source{}
 }

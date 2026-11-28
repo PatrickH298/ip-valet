@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,12 +26,15 @@ type Client struct {
 	stream *http.Client // the event stream: no overall timeout
 }
 
-// New returns a client for the API's main listener at base.
-func New(base *url.URL, key string, timeout time.Duration) *Client {
+// New returns a client for the API's main listener at base. tlsConf, when
+// not nil, sets the TLS for the connection: a client certificate for a
+// proxy that requires one, or CAs to trust.
+func New(base *url.URL, key string, timeout time.Duration, tlsConf *tls.Config) *Client {
 	noRedirect := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	tr := transport(tlsConf)
 	return &Client{base: base, key: key,
-		http:   &http.Client{Timeout: timeout, CheckRedirect: noRedirect},
-		stream: &http.Client{CheckRedirect: noRedirect}}
+		http:   &http.Client{Timeout: timeout, CheckRedirect: noRedirect, Transport: tr},
+		stream: &http.Client{CheckRedirect: noRedirect, Transport: tr}}
 }
 
 // Entry is one desired-state entry.
@@ -223,4 +227,14 @@ func (c *Client) Events(ctx context.Context, changed func(revision int64)) error
 		return err
 	}
 	return io.EOF
+}
+
+// transport is the HTTP transport for API calls: the default one, with tlsConf
+// (a client certificate, or CAs to trust) when it is not nil.
+func transport(tlsConf *tls.Config) *http.Transport {
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	if tlsConf != nil {
+		tr.TLSClientConfig = tlsConf
+	}
+	return tr
 }
