@@ -89,9 +89,8 @@ Durations use Go syntax (`90s`, `15m`, `36h`) plus a `d` suffix for whole days (
 | --- | --- | --- |
 | `IPVALET_DATABASE_URL` *(secret)* | required | Postgres connection string |
 | `IPVALET_DB_MAX_CONNS` | `10` | Pool size (one more connection is held for `LISTEN`) |
-| `IPVALET_LISTEN_ADDR` | `:8080` | Main listen address (client and worker APIs), plain HTTP |
-| `IPVALET_ADMIN_LISTEN_ADDR` | `:8081` | Admin API listen address; empty serves admin routes on `IPVALET_LISTEN_ADDR` |
-| `IPVALET_METRICS_ADDR` | `:9090` | Address for `/metrics`; empty disables metrics |
+| `IPVALET_LISTEN_ADDR` | `:8080` | Listen address for everything (client, worker and admin APIs, health, metrics), plain HTTP |
+| `IPVALET_METRICS` | `true` | Serve `/metrics` |
 | `IPVALET_ADMIN_KEY` *(secret)* | unset | An admin key accepted in addition to database keys |
 | `IPVALET_ADMIN_KEY_HASH` | unset | Alternative to `IPVALET_ADMIN_KEY`: `<keyid>:<hex sha256 of secret>`, as printed by `hash-key`. Setting both is an error. |
 | `IPVALET_DEFAULT_TTL` | `30d` | Max TTL of the TTL rule seeded into each new realm |
@@ -796,16 +795,17 @@ Codes may be added in later versions; a code's meaning never changes. The full c
 
 Expiry itself needs no job: desired state and applied state both compare `expires_at` with the database clock when read.
 
-**Listeners.** The main listener (`IPVALET_LISTEN_ADDR`) serves the client and worker APIs and health, and answers `/v1/admin/*` with 404. The admin listener (`IPVALET_ADMIN_LISTEN_ADDR`, default `:8081`) serves the admin API and health. With `IPVALET_ADMIN_LISTEN_ADDR` empty, one listener serves everything. Metrics stay on their own listener.
+**Listener.** One listener (`IPVALET_LISTEN_ADDR`) serves everything: the client and worker APIs, the admin API under `/v1/admin/`, health, and `/metrics` unless `IPVALET_METRICS` is `false`. A reverse proxy limits who reaches `/v1/admin/` and `/metrics` by path. `IPVALET_ADMIN_LISTEN_ADDR` and `IPVALET_METRICS_ADDR`, from when they had listeners of their own, are ignored with a warning; an empty `IPVALET_METRICS_ADDR` still turns metrics off unless `IPVALET_METRICS` is set.
 
 **HTTP server.** `ReadHeaderTimeout` 10 s, `ReadTimeout` 30 s, `WriteTimeout` 30 s (lifted per request for SSE routes), `IdleTimeout` 120 s. Reject bodies whose `Content-Length` exceeds the limit up front, and cap the rest with `http.MaxBytesReader`.
 
-**Health.** On the main and admin listeners, without authentication:
+**Health.** Without authentication:
 
 - `GET /healthz` returns 200 `ok` whenever the process is serving.
 - `GET /readyz` returns 200 when `SELECT 1` succeeds within 2 s and the `LISTEN` connection is up, otherwise 503. The database check's result is reused for one second and concurrent probes wait for the check in flight, so probes cost at most one query per second.
+- `ipvalet-api healthcheck` asks `/readyz` on `IPVALET_LISTEN_ADDR` (a wildcard host over loopback) and exits 0 on 200: the image's `HEALTHCHECK`, since the image has no shell.
 
-**Metrics.** On `IPVALET_METRICS_ADDR` only, so they are not exposed through the proxy. Route labels use the route pattern, never the raw path. Worker gauges are read from the database at scrape time by a custom collector.
+**Metrics.** `GET /metrics`, without authentication, outside the request middleware (it is not logged or counted). Other methods get 405. Route labels use the route pattern, never the raw path. Worker gauges are read from the database at scrape time by a custom collector.
 
 | Metric | Type | Labels |
 | --- | --- | --- |
@@ -848,7 +848,7 @@ Each item is at least one automated test against a real Postgres. Unit tests for
 - [x] Responses carrying a new key are `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`.
 - [x] Unknown keys and wrong secrets are refused without the database (401 even with the database gone); a key created on one instance is accepted by another within moments.
 - [x] The throttle forgets the network that failed longest ago once it tracks its maximum.
-- [x] The main listener answers admin routes with 404 and the admin listener serves them; each serves health.
+- [x] One listener serves the client, worker and admin routes, health and `/metrics`; `IPVALET_METRICS=false` removes `/metrics`.
 - [x] A database that does not exist is created at startup, then migrated.
 - [x] An admin adds entries in any realm through the same routing and rules as a client; they belong to no client, and the audit log names the admin key and the person.
 - [x] Audit rows record the caller's address.
@@ -931,12 +931,12 @@ The design doc did not settle these; this spec picked a value so the server coul
 | Failed-authentication throttle | 10 failures a minute per IPv4 address or IPv6 /64, in memory per instance; refused requests are not checked | Keeps floods off the database; per-key lockouts would let anyone who knows a key id lock out its owner |
 | Client address | `X-Forwarded-For` from every peer unless `IPVALET_TRUSTED_PROXIES` narrows it (or is `none`) | Works behind any proxy, or none, without setup; deployers who need addresses clients cannot choose list their proxies |
 | Key index | Key ids and secret hashes in memory; status always from the database | Bad keys cost no database work, and revocation still applies on the next request |
-| Admin listener | Separate listener on `:8081` | The admin API can be made reachable from fewer places than the client and worker API, whatever the proxy settings |
+| Admin API exposure | Same port, under `/v1/admin/` | A reverse proxy limits it by path, which is simpler to run than a separate port; every admin route still needs an admin key |
 | Missing database | Created at startup (`CREATE DATABASE`, through the `postgres` or `template1` database with the same credentials) when the role may create databases | No setup script is needed before the first start |
 | Readiness | Database check reused for one second | Unauthenticated probes cannot tie up database connections |
 | Audit address | Each audit row records the caller's address | The audit log is the record kept for a year |
 | Acting for a person | An admin key may name the person it acts for in `IPValet-On-Behalf-Of`; audit rows record it | A dashboard holds one admin key for everyone who signs in; the audit log still says who made each change |
 | Event streams per key | 4 per instance; keys re-checked every heartbeat | One key cannot multiply the work every change causes, and revocation reaches open streams |
 | Client event stream | Baseline of entries live or ended in the last 24 h; recheck every 30 s | Catches expiries without a notification |
-| Metrics | Separate listener on `:9090` | Exposed independently of both APIs |
+| Metrics | `/metrics` on the same port, on by default | One port to run; the proxy limits who scrapes it, or `IPVALET_METRICS=false` turns it off |
 | Status reports | Not audited; logged at debug level | They arrive constantly and change no configuration |

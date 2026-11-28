@@ -34,8 +34,7 @@ import (
 
 var env struct {
 	skip      string
-	apiPublic string
-	apiAdmin  string
+	api       string // the API server: client, worker and admin routes on one listener
 	adminKey  string
 	clientKey string
 	workerKey string // the "fw" worker's, which applies office and vpn
@@ -80,11 +79,11 @@ func run(m *testing.M) int {
 		return 1
 	}
 	env.adminKey = newKey()
-	pub, adm := freeAddr(), freeAddr()
-	env.apiPublic, env.apiAdmin = "http://"+pub, "http://"+adm
+	addr := freeAddr()
+	env.api = "http://" + addr
 	api := exec.Command(bin, "serve")
 	api.Env = append(os.Environ(), "IPVALET_DATABASE_URL="+u.String(), "IPVALET_ADMIN_KEY="+env.adminKey,
-		"IPVALET_LISTEN_ADDR="+pub, "IPVALET_ADMIN_LISTEN_ADDR="+adm, "IPVALET_METRICS_ADDR=", "IPVALET_LOG_LEVEL=warn")
+		"IPVALET_LISTEN_ADDR="+addr, "IPVALET_LOG_LEVEL=warn")
 	if os.Getenv("IPVALET_TEST_LOG") != "" {
 		api.Stdout, api.Stderr = os.Stderr, os.Stderr
 	}
@@ -95,7 +94,7 @@ func run(m *testing.M) int {
 	defer func() { _ = api.Process.Kill(); _ = api.Wait() }()
 	deadline := time.Now().Add(30 * time.Second)
 	for {
-		resp, err := http.Get(env.apiAdmin + "/readyz")
+		resp, err := http.Get(env.api + "/readyz")
 		if err == nil {
 			resp.Body.Close()
 			if resp.StatusCode == 200 {
@@ -129,33 +128,33 @@ func setup() error {
 		{"POST", "/v1/admin/realms/vpn/rules/cap", map[string]any{"user": "*", "group": "*", "max_prefixes": 2}},
 	}
 	for _, s := range steps {
-		if st, out := call(env.apiAdmin, env.adminKey, s.method, s.path, s.body); st/100 != 2 {
+		if st, out := call(env.api, env.adminKey, s.method, s.path, s.body); st/100 != 2 {
 			return fmt.Errorf("%s %s: %d %v", s.method, s.path, st, out)
 		}
 	}
-	st, w := call(env.apiAdmin, env.adminKey, "POST", "/v1/admin/workers", map[string]any{"name": "fw", "label": "Firewall",
+	st, w := call(env.api, env.adminKey, "POST", "/v1/admin/workers", map[string]any{"name": "fw", "label": "Firewall",
 		"ipv4": true, "ipv6": true})
 	if st != 201 {
 		return fmt.Errorf("worker: %d %v", st, w)
 	}
 	for _, realm := range []string{"office", "vpn"} {
-		if st, out := call(env.apiAdmin, env.adminKey, "POST", "/v1/admin/workers/"+w["id"].(string)+"/subscriptions",
+		if st, out := call(env.api, env.adminKey, "POST", "/v1/admin/workers/"+w["id"].(string)+"/subscriptions",
 			map[string]any{"realm": realm, "user": "*", "group": "*"}); st != 201 {
 			return fmt.Errorf("subscription: %d %v", st, out)
 		}
 	}
-	st, c := call(env.apiAdmin, env.adminKey, "POST", "/v1/admin/clients", map[string]any{"name": "sso-web",
+	st, c := call(env.api, env.adminKey, "POST", "/v1/admin/clients", map[string]any{"name": "sso-web",
 		"realms": []string{"office", "vpn"}})
 	if st != 201 {
 		return fmt.Errorf("client: %d %v", st, c)
 	}
-	st, k := call(env.apiAdmin, env.adminKey, "POST", "/v1/admin/keys", map[string]any{"kind": "client",
+	st, k := call(env.api, env.adminKey, "POST", "/v1/admin/keys", map[string]any{"kind": "client",
 		"client_id": c["id"], "name": "sso-web"})
 	if st != 201 {
 		return fmt.Errorf("key: %d %v", st, k)
 	}
 	env.clientKey = k["key"].(string)
-	st, wk := call(env.apiAdmin, env.adminKey, "POST", "/v1/admin/keys", map[string]any{"kind": "worker",
+	st, wk := call(env.api, env.adminKey, "POST", "/v1/admin/keys", map[string]any{"kind": "worker",
 		"worker_id": w["id"], "name": "fw"})
 	if st != 201 {
 		return fmt.Errorf("worker key: %d %v", st, wk)
@@ -205,7 +204,7 @@ func call(base, key, method, path string, body any) (int, map[string]any) {
 // entries lists a user's live entries through the admin API.
 func entries(t *testing.T, user string) []map[string]any {
 	t.Helper()
-	st, out := call(env.apiAdmin, env.adminKey, "GET", "/v1/admin/entries?user="+url.QueryEscape(user), nil)
+	st, out := call(env.api, env.adminKey, "GET", "/v1/admin/entries?user="+url.QueryEscape(user), nil)
 	if st != 200 {
 		t.Fatalf("entries: %d %v", st, out)
 	}
@@ -236,7 +235,7 @@ func startSite(t *testing.T, extra map[string]string) site {
 	s := site{base: "http://" + ln.Addr().String(), detect: "http://" + dl.Addr().String() + "/detect"}
 	vars := map[string]string{
 		"IPVALET_SSO_PUBLIC_URL":    s.base,
-		"IPVALET_SSO_API_URL":       env.apiPublic,
+		"IPVALET_SSO_API_URL":       env.api,
 		"IPVALET_SSO_API_KEY":       env.clientKey,
 		"IPVALET_SSO_DETECT_V6_URL": s.detect,
 		"IPVALET_SSO_LOG_LEVEL":     "error",

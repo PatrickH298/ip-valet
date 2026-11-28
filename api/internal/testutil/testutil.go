@@ -85,7 +85,6 @@ func Config(t testing.TB, dbURL string, env map[string]string) config.Config {
 	t.Helper()
 	m := map[string]string{
 		"IPVALET_DATABASE_URL": dbURL,
-		"IPVALET_METRICS_ADDR": "",
 		"IPVALET_DB_MAX_CONNS": "20",
 	}
 	for k, v := range env {
@@ -123,7 +122,7 @@ func StartInstance(t testing.TB, cfg config.Config, configure ...func(*http.Serv
 	if err != nil {
 		t.Fatalf("starting instance: %v", err)
 	}
-	srv := httptest.NewUnstartedServer(a.API.Handler())
+	srv := httptest.NewUnstartedServer(a.Handler())
 	ref := app.NewHTTPServer("", nil, Logger())
 	srv.Config.ReadHeaderTimeout = ref.ReadHeaderTimeout
 	srv.Config.ReadTimeout = ref.ReadTimeout

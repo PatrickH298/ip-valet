@@ -45,7 +45,7 @@ func TestDefaults(t *testing.T) {
 	}
 	if c.APIURL.String() != "http://api:8080" || c.Site != "Default" || !c.VerifyTLS || !c.CreateLists ||
 		c.Floor.MinV4 != 24 || c.Floor.MinV6 != 48 || c.SyncInterval != time.Minute || c.Timeout != 15*time.Second ||
-		c.DataDir != "/data" || c.Instance != "host-1" {
+		c.DataDir != "/data" || c.HealthAddr != "127.0.0.1:8093" || c.Instance != "host-1" {
 		t.Fatalf("%+v", c)
 	}
 	if len(c.Rules) != 2 || c.Rules[0].Name != "A" || c.Rules[1].Name != "B" {
@@ -78,8 +78,9 @@ func TestInvalid(t *testing.T) {
 		"bad rule":     {set: map[string]string{"IPVALET_UNIFI_RULE_C": "realm=*"}, want: "IPVALET_UNIFI_RULE_C"},
 		"cloud no verify": {set: map[string]string{"IPVALET_UNIFI_CONTROLLER_URL": "https://api.ui.com/v1/connector/consoles/x/proxy/network/integration",
 			"IPVALET_UNIFI_VERIFY_TLS": "false"}, want: "cloud connector"},
-		"floor":    {set: map[string]string{"IPVALET_UNIFI_MIN_PREFIX_V4": "33"}, want: "IPVALET_UNIFI_MIN_PREFIX_V4"},
-		"interval": {set: map[string]string{"IPVALET_UNIFI_SYNC_INTERVAL": "1s"}, want: "at least 5s"},
+		"floor":          {set: map[string]string{"IPVALET_UNIFI_MIN_PREFIX_V4": "33"}, want: "IPVALET_UNIFI_MIN_PREFIX_V4"},
+		"interval":       {set: map[string]string{"IPVALET_UNIFI_SYNC_INTERVAL": "1s"}, want: "at least 5s"},
+		"health address": {set: map[string]string{"IPVALET_UNIFI_HEALTH_ADDR": "8093"}, want: "IPVALET_UNIFI_HEALTH_ADDR"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			env := base()

@@ -18,14 +18,14 @@ import (
 	"time"
 )
 
-// Admin calls one API server's admin listener.
+// Admin calls one API server's admin API (/v1/admin/).
 type Admin struct {
 	base *url.URL
 	key  string
 	http *http.Client
 }
 
-// New returns a client for the admin listener at base, authenticating with
+// New returns a client for the API server at base, authenticating with
 // key. tlsConf, when not nil, sets the TLS for the connection: a client
 // certificate for a proxy that requires one, or CAs to trust.
 func New(base *url.URL, key string, timeout time.Duration, tlsConf *tls.Config) *Admin {
@@ -55,6 +55,10 @@ type Error struct {
 	RequestID string
 	Err       error // the transport error, when Status is 0
 }
+
+// UnexpectedResponse is the Code of an answer not in the API server's error
+// format: from something in front of it, such as a reverse proxy.
+const UnexpectedResponse = "unexpected_response"
 
 func (e *Error) Error() string {
 	if e.Status == 0 {
@@ -133,7 +137,7 @@ func (c *Admin) do(ctx context.Context, method, path string, query url.Values, b
 			e.Code, e.Message, e.Fields, e.Impact = eb.Error.Code, eb.Error.Message, eb.Error.Fields, eb.Error.Impact
 			e.Results = eb.Error.Results
 		} else {
-			e.Code, e.Message = "unexpected_response", http.StatusText(resp.StatusCode)
+			e.Code, e.Message = UnexpectedResponse, http.StatusText(resp.StatusCode)
 		}
 		return e
 	}

@@ -45,9 +45,7 @@ type Deps struct {
 // Server holds the routes and their dependencies.
 type Server struct {
 	Deps
-	all      *http.ServeMux // every route, for a single listener
-	pubMux   *http.ServeMux // client and worker routes, health
-	adminMux *http.ServeMux // admin routes, health
+	all      *http.ServeMux // every route
 	patterns []string
 
 	readyMu  sync.Mutex
@@ -64,7 +62,7 @@ type Server struct {
 
 // New builds the server and registers every route.
 func New(d Deps) *Server {
-	s := &Server{Deps: d, all: http.NewServeMux(), pubMux: http.NewServeMux(), adminMux: http.NewServeMux()}
+	s := &Server{Deps: d, all: http.NewServeMux()}
 	s.streams, s.cancelStream = context.WithCancel(context.Background())
 	s.routes()
 	return s
@@ -142,21 +140,11 @@ func (s *Server) routes() {
 // handlerFunc is an authenticated handler; returned errors become error responses.
 type handlerFunc func(w http.ResponseWriter, r *http.Request, p *auth.Principal) error
 
-// register adds a route to the combined mux and to the public or admin one:
-// /v1/admin routes are admin-only, health routes are on both.
+// register adds a route. Admin routes live under /v1/admin/, so a reverse
+// proxy can limit who reaches them by path.
 func (s *Server) register(pattern string, h http.Handler) {
 	s.patterns = append(s.patterns, pattern)
 	s.all.Handle(pattern, h)
-	_, path, _ := strings.Cut(pattern, " ")
-	switch {
-	case strings.HasPrefix(path, "/v1/admin/"):
-		s.adminMux.Handle(pattern, h)
-	case strings.HasPrefix(path, "/v1/"):
-		s.pubMux.Handle(pattern, h)
-	default:
-		s.pubMux.Handle(pattern, h)
-		s.adminMux.Handle(pattern, h)
-	}
 }
 
 func (s *Server) public(pattern string, h func(http.ResponseWriter, *http.Request) error) {
@@ -284,16 +272,8 @@ func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 var allMethods = []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete}
 
-// Handler serves every route, for running with no separate admin listener.
+// Handler serves every API route and health, without /metrics (see app.Handler).
 func (s *Server) Handler() http.Handler { return s.wrap(s.all) }
-
-// PublicHandler serves the client and worker APIs and health, without any
-// admin route: the listener the reverse proxy exposes.
-func (s *Server) PublicHandler() http.Handler { return s.wrap(s.pubMux) }
-
-// AdminHandler serves the admin API and health: the listener kept off the
-// public proxy.
-func (s *Server) AdminHandler() http.Handler { return s.wrap(s.adminMux) }
 
 // wrap adds request ids, access logs, metrics, panic recovery and JSON
 // 404/405 responses around a mux.

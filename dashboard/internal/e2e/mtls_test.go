@@ -17,7 +17,7 @@ func TestThroughMutualTLSProxy(t *testing.T) {
 		t.Skip(env.skip)
 	}
 	serverCA, clientCA := tlsclienttest.NewCA(t, "ingress CA"), tlsclienttest.NewCA(t, "clients CA")
-	proxy, _ := url.Parse(tlsclienttest.Proxy(t, env.apiAdmin, serverCA, clientCA))
+	proxy, _ := url.Parse(tlsclienttest.Proxy(t, env.api, serverCA, clientCA))
 	certPEM, keyPEM := clientCA.Issue(t, "dashboard", false)
 
 	d := newDash(t, func(c *config.Config) {

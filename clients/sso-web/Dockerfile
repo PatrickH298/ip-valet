@@ -28,5 +28,8 @@ COPY --from=build /out/ipvalet-sso-web /usr/local/bin/ipvalet-sso-web
 USER nonroot:nonroot
 # The site; address detection on its own port (optional).
 EXPOSE 8091 8092
+# The image has no shell or curl: the program asks its own /healthz.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --start-interval=2s --retries=3 \
+	CMD ["/usr/local/bin/ipvalet-sso-web", "healthcheck"]
 ENTRYPOINT ["/usr/local/bin/ipvalet-sso-web"]
 CMD ["serve"]

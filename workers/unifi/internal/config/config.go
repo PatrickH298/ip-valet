@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/url"
 	"os"
 	"regexp"
@@ -20,7 +21,7 @@ import (
 
 // Config is the validated configuration.
 type Config struct {
-	APIURL *url.URL         // the ip-valet API's main listener
+	APIURL *url.URL         // the ip-valet API server
 	APIKey string           // the worker key
 	APITLS tlsclient.Config // client certificate and CA for the API connection (mutual TLS)
 
@@ -36,9 +37,14 @@ type Config struct {
 	SyncInterval time.Duration
 	Timeout      time.Duration
 	DataDir      string // "" keeps desired state in memory only
+	HealthAddr   string // where /healthz is served; "" serves none
 	Instance     string
 	LogLevel     slog.Level
 }
+
+// DefaultHealthAddr is where the health endpoint listens by default: on
+// loopback, for the container's own healthcheck.
+const DefaultHealthAddr = "127.0.0.1:8093"
 
 // RulePrefix starts the name of every rule variable.
 const RulePrefix = "IPVALET_UNIFI_RULE_"
@@ -224,6 +230,12 @@ func Load(getenv Getenv, read ReadFile, environ Environ, hostname func() (string
 		l.fail("IPVALET_UNIFI_API_URL", "must be an https URL when a client certificate or CA is set for it")
 	}
 	c.DataDir = l.raw("IPVALET_UNIFI_DATA_DIR", "/data")
+	c.HealthAddr = strings.TrimSpace(l.raw("IPVALET_UNIFI_HEALTH_ADDR", DefaultHealthAddr))
+	if c.HealthAddr != "" {
+		if _, _, err := net.SplitHostPort(c.HealthAddr); err != nil {
+			l.fail("IPVALET_UNIFI_HEALTH_ADDR", "must be host:port or :port, or empty for no health endpoint")
+		}
+	}
 	c.Instance = strings.TrimSpace(l.raw("IPVALET_UNIFI_INSTANCE", ""))
 	if c.Instance == "" {
 		if h, err := hostname(); err == nil && h != "" {

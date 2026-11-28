@@ -8,20 +8,20 @@ Docker secrets; the file shows that setup commented out.
 
 | Port | Service | Serves |
 | --- | --- | --- |
-| 8080 | `api` | Client and worker API, `/healthz`, `/readyz` |
-| 8081 | `api` | Admin API (`/v1/admin/*`), `/healthz`, `/readyz` |
-| 9090 | `api` | Prometheus `/metrics` (not published in the example) |
+| 8080 | `api` | Everything: the client and worker APIs, the admin API (`/v1/admin/`), `/healthz`, `/readyz` and Prometheus `/metrics` |
 | 8090 | `dashboard` | Admin dashboard |
 | 8091 | `sso-web` | The registration website, and `/detect` |
 | 8092 | `sso-web` | Address detection alone, with `IPVALET_SSO_DETECT_LISTEN_ADDR` (not published in the example) |
 
-The UniFi worker (`unifi`) serves nothing; it connects out to the API and to
-your UniFi console.
+The UniFi worker (`unifi`) connects out to the API and to your UniFi console.
+It serves only its health endpoint, on loopback inside its container, for its
+healthcheck.
 
 The services share the project's default network. Other containers on that
-network reach the API directly at `http://api:8080` and `http://api:8081`. Where
-the ports are published, and whether a reverse proxy sits in front, is up to
-you.
+network reach the API directly at `http://api:8080`. Where the ports are
+published, and whether a reverse proxy sits in front, is up to you. A proxy
+in front of the API should limit the admin API and metrics to your own
+addresses: see [Exposing the API](#exposing-the-api).
 
 ## First start
 
@@ -180,6 +180,85 @@ runs without root, without Linux capabilities and on a read-only filesystem.
   docker compose up -d
   ```
 
+## Exposing the API
+
+The API serves everything on one port, and the path tells the parts apart:
+
+| Path | Who needs it | Authentication |
+| --- | --- | --- |
+| `/v1/entries`, `/v1/submissions`, `/v1/events` | clients: sso-web, scripts, apps | a client key |
+| `/v1/worker/` | workers | a worker key |
+| `/v1/admin/` | the dashboard and admins' scripts | an admin key |
+| `/metrics` | your Prometheus | none |
+| `/healthz`, `/readyz` | health checks | none |
+
+Every API route needs a key, and repeated failures from one network are
+throttled. Even so, a reverse proxy that faces the internet, or any network
+wider than your admins', should refuse `/v1/admin/` to everyone else. It should
+refuse `/metrics` to everyone but Prometheus: metrics need no key, and they
+name realms and workers. In the example the dashboard reaches the API
+directly, on the Compose network, so it does not need the proxy for this.
+
+With nginx:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name api.example.com;
+    ssl_certificate     /etc/nginx/tls/api.crt;
+    ssl_certificate_key /etc/nginx/tls/api.key;
+
+    # Shared by the locations below.
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+
+    # The admin API: your admins' network only.
+    location /v1/admin/ {
+        allow 192.168.10.0/24;
+        deny  all;
+        proxy_pass http://api:8080;
+    }
+
+    # Metrics: Prometheus only. Or refuse them here and let Prometheus
+    # scrape http://api:8080/metrics directly.
+    location = /metrics {
+        allow 192.168.10.5;
+        deny  all;
+        proxy_pass http://api:8080;
+    }
+
+    # The client and worker APIs. Their event streams are long-lived
+    # responses, so the proxy must not buffer them, and must let them stay
+    # open.
+    location / {
+        proxy_pass http://api:8080;
+        proxy_buffering off;
+        proxy_read_timeout 1h;
+    }
+}
+```
+
+With Caddy, which does not buffer event streams:
+
+```
+api.example.com {
+	@restricted {
+		path /v1/admin/* /metrics
+		not remote_ip 192.168.10.0/24
+	}
+	respond @restricted 403
+	reverse_proxy api:8080
+}
+```
+
+Set `IPVALET_METRICS=false` on the `api` service if you do not collect
+metrics at all.
+
+**Other ways in.** Anything that reaches port 8080 without the proxy bypasses
+these limits. Publish it on loopback only (`"127.0.0.1:8080:8080"`), or not at
+all when the proxy shares a network with the API.
+
 ## Client addresses and proxies
 
 The API and the dashboard record a client address in logs, and the API also
@@ -208,11 +287,11 @@ The API server speaks plain HTTP. To require client certificates
 checks them. Then give each component a certificate of its own, and point
 its API URL at the ingress over `https://`.
 
-| Component | Settings | API listener |
+| Component | Settings | Paths it uses |
 | --- | --- | --- |
-| Dashboard | `IPVALET_DASHBOARD_API_CLIENT_CERT`, `_CLIENT_KEY` and, for a private CA, `_CA` | admin (8081) |
-| UniFi worker | `IPVALET_UNIFI_API_CLIENT_CERT`, `_CLIENT_KEY`, `_CA` | main (8080) |
-| sso-web | `IPVALET_SSO_API_CLIENT_CERT`, `_CLIENT_KEY`, `_CA` | main (8080) |
+| Dashboard | `IPVALET_DASHBOARD_API_CLIENT_CERT`, `_CLIENT_KEY` and, for a private CA, `_CA` | `/v1/admin/` |
+| UniFi worker | `IPVALET_UNIFI_API_CLIENT_CERT`, `_CLIENT_KEY`, `_CA` | `/v1/worker/` |
+| sso-web | `IPVALET_SSO_API_CLIENT_CERT`, `_CLIENT_KEY`, `_CA` | `/v1/entries`, `/v1/submissions` |
 
 **The values.** Each is PEM, set inline or as a file (`_FILE`). The CA
 setting holds the CAs that sign the ingress's own certificate, used instead
@@ -228,12 +307,18 @@ files change, so short-lived certificates renew without a restart.
 - **Logs.** Each component logs the certificate it presents and each renewal
   it loads. It warns when the certificate expires within 14 days.
 
-**An nginx example.** The worker's and the clients' event streams are
-long-lived responses, so the proxy must not buffer them, and must let them
-stay open:
+**An nginx example.** Every component's certificate gets in, and only the
+dashboard's reaches the admin API, by the common name its certificate carries
+(here `dashboard`). As in [Exposing the API](#exposing-the-api), event streams
+must not be buffered:
 
 ```nginx
-# The main listener, for the UniFi worker and sso-web.
+# Which certificate may use the admin API: the dashboard's.
+map $ssl_client_s_dn $admin_client {
+    default                     0;
+    "~(^|,)CN=dashboard(,|$)"   1;
+}
+
 server {
     listen 443 ssl;
     server_name api.example.com;
@@ -242,39 +327,60 @@ server {
     ssl_client_certificate /etc/nginx/tls/clients-ca.crt;  # signs the components' certificates
     ssl_verify_client      on;
 
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+
+    location /v1/admin/ {
+        if ($admin_client = 0) {
+            return 403;
+        }
+        proxy_pass http://api:8080;
+    }
+
+    # Metrics: Prometheus scrapes http://api:8080/metrics directly.
+    location = /metrics {
+        return 404;
+    }
+
     location / {
         proxy_pass http://api:8080;
-        proxy_http_version 1.1;
-        proxy_set_header Connection "";
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_buffering off;       # event streams
         proxy_read_timeout 1h;
     }
 }
-
-# The admin listener, for the dashboard.
-server {
-    listen 443 ssl;
-    server_name admin-api.example.com;
-    ssl_certificate        /etc/nginx/tls/admin-api.crt;
-    ssl_certificate_key    /etc/nginx/tls/admin-api.key;
-    ssl_client_certificate /etc/nginx/tls/clients-ca.crt;
-    ssl_verify_client      on;
-
-    location / {
-        proxy_pass http://api:8081;
-        proxy_http_version 1.1;
-        proxy_set_header Connection "";
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    }
-}
 ```
 
-**Other ways in.** Anything that still reaches the API's own ports bypasses
-the ingress. Where those ports are published is up to you.
+**Other ways in.** Anything that still reaches the API's port without the
+ingress bypasses it. Where that port is published is up to you.
 
 **Client addresses.** Set `IPVALET_TRUSTED_PROXIES` to the ingress's address,
 so the API takes callers' addresses from it alone.
+
+## Health checks
+
+Every ip-valet image has a healthcheck, so `docker compose ps` shows each
+service as healthy or not. The images have no shell, so each program checks
+itself: the image runs, for example, `ipvalet-api healthcheck`.
+
+| Service | Healthy while |
+| --- | --- |
+| `api` | `/readyz` answers: the API can reach its database |
+| `dashboard` | `/healthz` answers |
+| `sso-web` | `/healthz` answers |
+| `unifi` | a sync succeeded within three sync intervals, and at least 5 minutes: the lists are being kept in line, from the API or, while it is away, from the cached desired state |
+
+In the example, the dashboard, the worker and sso-web start once the API is
+healthy. To see why a service is unhealthy:
+
+```bash
+docker inspect --format '{{range .State.Health.Log}}{{.Output}}{{end}}' ip-valet-unifi-1
+```
+
+The worker's endpoint listens on `127.0.0.1:8093` inside its container
+(`IPVALET_UNIFI_HEALTH_ADDR`). Set it to `:8093` for a check from outside,
+such as a Kubernetes HTTP probe on `/healthz`, or leave the probe to run
+`ipvalet-unifi healthcheck` in the container.
 
 ## Operating
 

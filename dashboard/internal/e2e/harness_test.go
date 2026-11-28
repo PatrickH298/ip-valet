@@ -36,10 +36,9 @@ import (
 
 // env is the API server shared by every test in the package.
 var env struct {
-	skip      string
-	apiPublic string // client and worker APIs
-	apiAdmin  string // admin API
-	envKey    string // the API server's environment admin key
+	skip   string
+	api    string // the API server: client, worker and admin routes on one listener
+	envKey string // the API server's environment admin key
 }
 
 func TestMain(m *testing.M) { os.Exit(run(m)) }
@@ -86,11 +85,11 @@ func run(m *testing.M) int {
 	}
 
 	env.envKey = newKey()
-	pub, adm := freeAddr(), freeAddr()
-	env.apiPublic, env.apiAdmin = "http://"+pub, "http://"+adm
+	addr := freeAddr()
+	env.api = "http://" + addr
 	api := exec.Command(bin, "serve")
 	api.Env = append(os.Environ(), "IPVALET_DATABASE_URL="+u.String(), "IPVALET_ADMIN_KEY="+env.envKey,
-		"IPVALET_LISTEN_ADDR="+pub, "IPVALET_ADMIN_LISTEN_ADDR="+adm, "IPVALET_METRICS_ADDR=",
+		"IPVALET_LISTEN_ADDR="+addr,
 		"IPVALET_LOG_LEVEL=warn")
 	if os.Getenv("IPVALET_TEST_LOG") != "" {
 		api.Stdout, api.Stderr = os.Stderr, os.Stderr
@@ -102,7 +101,7 @@ func run(m *testing.M) int {
 	defer func() { _ = api.Process.Kill(); _ = api.Wait() }()
 	deadline := time.Now().Add(30 * time.Second)
 	for {
-		resp, err := http.Get(env.apiAdmin + "/readyz")
+		resp, err := http.Get(env.api + "/readyz")
 		if err == nil {
 			resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {
@@ -170,7 +169,7 @@ func call(t *testing.T, base, key, method, path string, body any) (int, map[stri
 // admin calls the admin API with the environment key and expects want.
 func admin(t *testing.T, want int, method, path string, body any) map[string]any {
 	t.Helper()
-	status, out := call(t, env.apiAdmin, env.envKey, method, path, body)
+	status, out := call(t, env.api, env.envKey, method, path, body)
 	if status != want {
 		t.Fatalf("%s %s: %d, want %d: %v", method, path, status, want, out)
 	}
@@ -210,7 +209,7 @@ func newSetup(t *testing.T) setup {
 // submit registers prefix for user in the setup's realm.
 func (s setup) submit(t *testing.T, user, prefix string) string {
 	t.Helper()
-	status, out := call(t, env.apiPublic, s.ClientKey, "POST", "/v1/submissions",
+	status, out := call(t, env.api, s.ClientKey, "POST", "/v1/submissions",
 		map[string]any{"realm": s.Realm, "user": user, "groups": []string{"g"}, "prefix": prefix, "ttl": "1d"})
 	if status != 201 {
 		t.Fatalf("submit %s: %d %v", prefix, status, out)
@@ -258,7 +257,7 @@ func testConfig(t *testing.T, key string) config.Config {
 	t.Helper()
 	dir := t.TempDir()
 	setLogin(t, dir, auth.MethodForm, "alice", alicePW)
-	api, _ := url.Parse(env.apiAdmin)
+	api, _ := url.Parse(env.api)
 	return config.Config{APIURL: api, APIKey: key, APITimeout: 10 * time.Second, DataDir: dir,
 		SessionIdle: 30 * time.Minute, SessionMax: 12 * time.Hour, LoginFailuresPerMinute: 10,
 		Location: time.UTC, ShutdownTimeout: 5 * time.Second, LogLevel: slog.LevelWarn}

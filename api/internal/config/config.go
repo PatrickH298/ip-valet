@@ -17,11 +17,11 @@ import (
 
 // Config is the validated server configuration.
 type Config struct {
-	DatabaseURL     string
-	DBMaxConns      int32
-	ListenAddr      string
-	AdminListenAddr string // "" = admin routes on ListenAddr
-	MetricsAddr     string
+	DatabaseURL string
+	DBMaxConns  int32
+	ListenAddr  string   // serves everything: the client, worker and admin APIs, health and metrics
+	Metrics     bool     // serve /metrics
+	Ignored     []string // settings that no longer do anything, and why, for a warning
 
 	// Environment admin key: only its id and hash are held.
 	AdminKeyID     string
@@ -114,6 +114,17 @@ func (l *loader) positiveDuration(name, def string) time.Duration {
 	return d
 }
 
+func (l *loader) boolean(name, def string) bool {
+	switch strings.ToLower(strings.TrimSpace(l.raw(name, def))) {
+	case "true", "yes", "1", "on":
+		return true
+	case "false", "no", "0", "off":
+		return false
+	}
+	l.fail(name, "must be true or false")
+	return false
+}
+
 func (l *loader) intRange(name, def string, lo, hi int) int {
 	s := l.raw(name, def)
 	n, err := strconv.Atoi(strings.TrimSpace(s))
@@ -139,10 +150,18 @@ func Load(getenv Getenv, read ReadFile) (Config, error) {
 	if c.ListenAddr == "" {
 		l.fail("IPVALET_LISTEN_ADDR", "must not be empty")
 	}
-	c.MetricsAddr = l.raw("IPVALET_METRICS_ADDR", ":9090")
-	c.AdminListenAddr = l.raw("IPVALET_ADMIN_LISTEN_ADDR", ":8081")
-	if c.AdminListenAddr != "" && c.AdminListenAddr == c.ListenAddr {
-		l.fail("IPVALET_ADMIN_LISTEN_ADDR", "must differ from IPVALET_LISTEN_ADDR; set it empty to serve admin routes there")
+	c.Metrics = l.boolean("IPVALET_METRICS", "true")
+	// The admin API and metrics once had listeners of their own.
+	if v, ok := l.get("IPVALET_ADMIN_LISTEN_ADDR"); ok && strings.TrimSpace(v) != "" {
+		c.Ignored = append(c.Ignored, "IPVALET_ADMIN_LISTEN_ADDR is ignored: the admin API is served at /v1/admin "+
+			"on IPVALET_LISTEN_ADDR")
+	}
+	if v, ok := l.get("IPVALET_METRICS_ADDR"); ok {
+		if _, explicit := l.get("IPVALET_METRICS"); strings.TrimSpace(v) == "" && !explicit {
+			c.Metrics = false
+		}
+		c.Ignored = append(c.Ignored, "IPVALET_METRICS_ADDR is ignored: metrics are served at /metrics on "+
+			"IPVALET_LISTEN_ADDR (IPVALET_METRICS=false turns them off)")
 	}
 
 	adminKey, haveKey := l.secret("IPVALET_ADMIN_KEY")

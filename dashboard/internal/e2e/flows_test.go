@@ -260,7 +260,7 @@ func TestWorkerLifecycle(t *testing.T) {
 	if p.Header.Get("Cache-Control") != "no-store" {
 		t.Fatalf("key page Cache-Control %q", p.Header.Get("Cache-Control"))
 	}
-	if status, _ := call(t, env.apiPublic, key, "GET", "/v1/worker/desired-state", nil); status != 200 {
+	if status, _ := call(t, env.api, key, "GET", "/v1/worker/desired-state", nil); status != 200 {
 		t.Fatalf("new worker key: %d", status)
 	}
 	kid := strings.Split(key, "_")[1]
@@ -272,7 +272,7 @@ func TestWorkerLifecycle(t *testing.T) {
 	// Revoke the key through its confirmation page.
 	p = d.post("/keys/"+kid+"/revoke", url.Values{"back": {base + "#keys"}}).must(t, 200, "Revoke key k?")
 	d.confirm(p).must(t, 200, "Key k revoked.", "revoked")
-	if status, _ := call(t, env.apiPublic, key, "GET", "/v1/worker/desired-state", nil); status != 401 {
+	if status, _ := call(t, env.api, key, "GET", "/v1/worker/desired-state", nil); status != 401 {
 		t.Fatalf("revoked worker key: %d", status)
 	}
 
@@ -310,12 +310,12 @@ func TestClientLifecycle(t *testing.T) {
 	}
 	p = d.post("/clients/"+cid+"/keys", url.Values{"name": {"web"}}).must(t, 201, "Key created")
 	key := keyPattern.FindString(p.Body)
-	if status, _ := call(t, env.apiPublic, key, "GET", "/v1/entries", nil); status != 200 {
+	if status, _ := call(t, env.api, key, "GET", "/v1/entries", nil); status != 200 {
 		t.Fatalf("new client key: %d", status)
 	}
 	p = d.post("/clients/"+cid+"/delete", nil).must(t, 200, "Delete client "+name+"?")
 	d.confirm(p).must(t, 200, "Client "+name+" deleted.")
-	if status, _ := call(t, env.apiPublic, key, "GET", "/v1/entries", nil); status != 401 {
+	if status, _ := call(t, env.api, key, "GET", "/v1/entries", nil); status != 401 {
 		t.Fatalf("deleted client's key: %d", status)
 	}
 }
@@ -401,12 +401,12 @@ func TestStartChecksTheAPI(t *testing.T) {
 		!strings.Contains(err.Error(), "refused IPVALET_DASHBOARD_API_KEY") {
 		t.Fatalf("unknown key: %v", err)
 	}
-	// The public listener instead of the admin one.
-	key := admin(t, 201, "POST", "/v1/admin/keys", map[string]any{"kind": "admin", "name": "wrong port"})["key"].(string)
+	// A wrong path.
+	key := admin(t, 201, "POST", "/v1/admin/keys", map[string]any{"kind": "admin", "name": "wrong path"})["key"].(string)
 	cfg := testConfig(t, key)
-	cfg.APIURL, _ = url.Parse(env.apiPublic)
-	if _, err := app.Start(context.Background(), cfg, logger()); err == nil || !strings.Contains(err.Error(), "admin listener") {
-		t.Fatalf("public listener: %v", err)
+	cfg.APIURL, _ = url.Parse(env.api + "/v1")
+	if _, err := app.Start(context.Background(), cfg, logger()); err == nil || !strings.Contains(err.Error(), "check the path") {
+		t.Fatalf("wrong path: %v", err)
 	}
 	// An API server that is not up yet is only a warning, and pages say so.
 	cfg.APIURL, _ = url.Parse("http://" + freeAddr())

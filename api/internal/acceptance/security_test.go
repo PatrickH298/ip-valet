@@ -11,11 +11,16 @@ import (
 	"github.com/PatrickH298/ip-valet/api/internal/testutil"
 )
 
-// rawGet sends a request outside the OpenAPI check, for listeners that
-// deliberately answer documented paths with 404.
+// rawGet sends a request outside the OpenAPI check, which does not know
+// /metrics or a method a route refuses.
 func rawGet(t *testing.T, url, key string) int {
 	t.Helper()
-	req, _ := http.NewRequest("GET", url, nil)
+	return rawDo(t, "GET", url, key)
+}
+
+func rawDo(t *testing.T, method, url, key string) int {
+	t.Helper()
+	req, _ := http.NewRequest(method, url, nil)
 	if key != "" {
 		req.Header.Set("Authorization", "Bearer "+key)
 	}
@@ -28,29 +33,37 @@ func rawGet(t *testing.T, url, key string) int {
 	return resp.StatusCode
 }
 
-func TestAdminListenerSeparation(t *testing.T) {
+// One listener serves everything; a reverse proxy limits /v1/admin/ and
+// /metrics by path.
+func TestOneListener(t *testing.T) {
 	t.Parallel()
 	h := testutil.New(t, nil)
 	s := h.Basic("r")
-	public := httptest.NewServer(h.Inst.App.API.PublicHandler())
-	t.Cleanup(public.Close)
-	admin := httptest.NewServer(h.Inst.App.API.AdminHandler())
-	t.Cleanup(admin.Close)
+	srv := httptest.NewServer(h.Inst.App.Handler())
+	t.Cleanup(srv.Close)
+	off := httptest.NewServer(testutil.New(t, map[string]string{"IPVALET_METRICS": "false"}).Inst.App.Handler())
+	t.Cleanup(off.Close)
 
 	cases := []struct {
 		name, url, key string
 		want           int
 	}{
-		{"admin route on the public listener", public.URL + "/v1/admin/realms", h.AdminKey, 404},
-		{"admin route on the admin listener", admin.URL + "/v1/admin/realms", h.AdminKey, 200},
-		{"client route on the admin listener", admin.URL + "/v1/entries", s.ClientKey, 404},
-		{"client route on the public listener", public.URL + "/v1/entries", s.ClientKey, 200},
-		{"worker route on the public listener", public.URL + "/v1/worker/desired-state", s.WorkerKey, 200},
-		{"healthz on the public listener", public.URL + "/healthz", "", 200},
-		{"readyz on the admin listener", admin.URL + "/readyz", "", 200},
+		{"admin route", srv.URL + "/v1/admin/realms", h.AdminKey, 200},
+		{"admin route with a client key", srv.URL + "/v1/admin/realms", s.ClientKey, 403},
+		{"client route", srv.URL + "/v1/entries", s.ClientKey, 200},
+		{"worker route", srv.URL + "/v1/worker/desired-state", s.WorkerKey, 200},
+		{"healthz", srv.URL + "/healthz", "", 200},
+		{"readyz", srv.URL + "/readyz", "", 200},
+		{"metrics", srv.URL + "/metrics", "", 200},
+		{"POST metrics", srv.URL + "/metrics", "", 405},
+		{"metrics turned off", off.URL + "/metrics", "", 404},
 	}
 	for _, c := range cases {
-		if got := rawGet(t, c.url, c.key); got != c.want {
+		method := "GET"
+		if strings.HasPrefix(c.name, "POST ") {
+			method = "POST"
+		}
+		if got := rawDo(t, method, c.url, c.key); got != c.want {
 			t.Errorf("%s: %d, want %d", c.name, got, c.want)
 		}
 	}

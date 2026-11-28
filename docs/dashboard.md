@@ -9,7 +9,7 @@ it does through that API.
 ## Shape
 
 ```
-browser ──HTTP(S)──▶ [reverse proxy] ──▶ dashboard ──HTTP──▶ API admin listener (:8081)
+browser ──HTTP(S)──▶ [reverse proxy] ──▶ dashboard ──HTTP──▶ API server (:8080), /v1/admin/
                                          (:8090)             IPValet-On-Behalf-Of: <user>
 ```
 
@@ -159,7 +159,7 @@ Environment variables only, as for the API server. Secrets also accept a
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `IPVALET_DASHBOARD_LISTEN_ADDR` | `:8090` | Address the dashboard listens on (plain HTTP) |
-| `IPVALET_DASHBOARD_API_URL` | required | The API server's admin listener, for example `http://api:8081` |
+| `IPVALET_DASHBOARD_API_URL` | required | The API server, for example `http://api:8080`. A reverse proxy in between must let the dashboard reach `/v1/admin/` |
 | `IPVALET_DASHBOARD_API_KEY` *(secret)* | required | The admin key the dashboard uses |
 | `IPVALET_DASHBOARD_API_TIMEOUT` | `10s` | Timeout for each API call |
 | `IPVALET_DASHBOARD_DATA_DIR` | `/data` | Writable directory that holds the login (`login.json`) |

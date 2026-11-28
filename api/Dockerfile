@@ -25,7 +25,12 @@ RUN CGO_ENABLED=0 go build -trimpath \
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/ipvalet-api /usr/local/bin/ipvalet-api
 USER nonroot:nonroot
-# API (behind a TLS-terminating proxy); admin API and metrics (keep both off the proxy).
-EXPOSE 8080 8081 9090
+# Everything, behind a TLS-terminating proxy: the client and worker APIs, the
+# admin API at /v1/admin/ and metrics at /metrics (let the proxy limit those two).
+EXPOSE 8080
+# The image has no shell or curl: the program asks its own /readyz, which also
+# needs the database.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --start-interval=2s --retries=3 \
+	CMD ["/usr/local/bin/ipvalet-api", "healthcheck"]
 ENTRYPOINT ["/usr/local/bin/ipvalet-api"]
 CMD ["serve"]

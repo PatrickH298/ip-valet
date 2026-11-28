@@ -34,5 +34,8 @@ COPY --from=build --chown=65532:65532 /out/root/ /
 USER nonroot:nonroot
 VOLUME ["/data"]
 EXPOSE 8090
+# The image has no shell or curl: the program asks its own /healthz.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --start-interval=2s --retries=3 \
+	CMD ["/usr/local/bin/ipvalet-dashboard", "healthcheck"]
 ENTRYPOINT ["/usr/local/bin/ipvalet-dashboard"]
 CMD ["serve"]

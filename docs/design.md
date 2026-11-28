@@ -70,7 +70,7 @@ That is the whole of the enforcement: a client acts only inside its realms, ever
 - **Event streams.** Each key may hold a few open event streams per API instance (4 by default), so a leaked key cannot multiply the work every change causes.
 - **No caching.** Responses under `/v1` carry `Cache-Control: no-store`, since they can hold new keys and address lists.
 - **Bad keys cost nothing.** Each instance keeps every key's id and secret hash in memory (they never change), so an unknown key or a wrong secret is refused without touching the database. Whether a key is revoked or expired is still read from the database on every request.
-- **Admin API on its own listener.** The admin API is served on a separate port (8081 by default); the main port answers `/v1/admin/*` with 404. A deployer can therefore make the admin API reachable from fewer places than the client and worker API.
+- **One port, told apart by path.** Everything is served on one port: the admin API under `/v1/admin/`, metrics at `/metrics`. A deployer makes the admin API and metrics reachable from fewer places than the client and worker API with path rules in the reverse proxy, which is simpler to run than separate ports. (They once had ports of their own; those settings are now ignored with a warning.)
 - **Key hygiene.** Admin keys should expire; creating one without an expiry returns a warning. The admin health view lists keys about to expire (an unattended worker would stop) and keys unused for 30 days (likely forgotten). Audit rows record the caller's address.
 - There are no rate limits on authenticated requests for now.
 
@@ -287,11 +287,11 @@ All paths are under `/v1`, and the OpenAPI file in `spec/` is the contract other
 | Worker | `GET /v1/worker/desired-state` | The worker's desired state |
 | Worker | `GET /v1/worker/events` | SSE change signals |
 | Worker | `POST /v1/worker/status` | Applied revision, rejections, or an error |
-| Admin (admin port) | `/v1/admin/realms`, `/clients`, `/workers`, `/workers/{id}/subscriptions`, `/subscriptions/{id}`, `/keys` | Create, read, update, delete; keys are shown once at creation |
+| Admin | `/v1/admin/realms`, `/clients`, `/workers`, `/workers/{id}/subscriptions`, `/subscriptions/{id}`, `/keys` | Create, read, update, delete; keys are shown once at creation |
 | Admin | `/v1/admin/realms/{realm}/rules/{ip,prefix,ttl,cap}` | Rule lists, including reordering |
 | Admin | `POST /v1/admin/submissions`, `GET /v1/admin/entries`, `DELETE /v1/admin/entries/{id}` | Add entries in any realm (same checks as a client submission); list and delete any entry |
-| Admin (admin port) | `GET /v1/admin/workers/{id}/health`, `GET /v1/admin/health`, `GET /v1/admin/audit` | Worker health and errors; audit log |
-| None | `GET /healthz`, `GET /readyz`, `GET /metrics` | Liveness, readiness (database reachable), Prometheus metrics (separate port) |
+| Admin | `GET /v1/admin/workers/{id}/health`, `GET /v1/admin/health`, `GET /v1/admin/audit` | Worker health and errors; audit log |
+| None | `GET /healthz`, `GET /readyz`, `GET /metrics` | Liveness, readiness (database reachable; the image's healthcheck), Prometheus metrics (can be turned off) |
 
 A client sees, replaces and deletes everything in its realms, including entries another client submitted into a shared realm. Admin changes that affect existing entries return their impact and need `confirm=true` (see Matching and rules).
 
@@ -322,9 +322,9 @@ The API server is written in Go: `net/http` (method-and-path routing, SSE), `net
 | Migrations | Versioned SQL files (goose) run at startup inside a transaction, under a Postgres advisory lock so two instances cannot run them at once. |
 | Retention | Expired and removed entries are purged after 90 days, the audit log after 1 year; both configurable. The purge job takes an advisory lock. |
 | Health | `/healthz` reports the process is up; `/readyz` that the database is reachable (checked at most once a second) and the `LISTEN` connection is up. |
-| Deployment | `deploy/compose.example.yaml`: Postgres, the API, the dashboard, the UniFi worker and sso-web on one network, configured by environment variables (secrets optional), the API and dashboard with a read-only filesystem, no capabilities and `no-new-privileges`. The API creates its database on first start. |
+| Deployment | `deploy/compose.example.yaml`: Postgres, the API, the dashboard, the UniFi worker and sso-web on one network, configured by environment variables (secrets optional), the API and dashboard with a read-only filesystem, no capabilities and `no-new-privileges`. The API creates its database on first start. Every image has a healthcheck (each program checks itself, as the images have no shell), and the other services start once the API is ready. |
 | Dependencies | Weekly update pull requests (Dependabot for now, Renovate later); govulncheck in every CI run, including the weekly one. |
-| Metrics | Prometheus, on a separate port: submissions by result code, per-worker `last_seen_at`, per-worker revision lag (current revision minus `applied_revision`), connected workers. External monitoring alerts when a worker falls behind or goes quiet. |
+| Metrics | Prometheus, at `/metrics` on the API's port (the reverse proxy limits who reaches it): submissions by result code, per-worker `last_seen_at`, per-worker revision lag (current revision minus `applied_revision`), connected workers. External monitoring alerts when a worker falls behind or goes quiet. |
 | Configuration | Environment variables only, with built-in defaults (for example `IPVALET_DEFAULT_TTL=30d`); secrets also accept `_FILE` variants, so Docker secrets work but are never required. |
 | Existing data | Start empty; no import from `unifi-ip-valet`. |
 

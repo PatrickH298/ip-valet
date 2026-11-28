@@ -17,12 +17,14 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/PatrickH298/ip-valet/workers/unifi/internal/config"
@@ -61,6 +63,17 @@ type Worker struct {
 	generatedAt string
 	cacheBroken bool
 	refused     map[netip.Prefix]string // the last sync's rejections, code and detail
+
+	health health
+}
+
+// health is what the health endpoint reports: when a pass last succeeded.
+type health struct {
+	mu        sync.Mutex
+	since     time.Time // the last successful pass, or the start before one
+	succeeded bool      // a pass has succeeded
+	fromCache bool      // the last successful pass used the cached desired state
+	lastErr   string    // the error of the last pass, if it failed
 }
 
 // New checks the rules' lists and returns a worker.
@@ -69,6 +82,7 @@ func New(o Options) (*Worker, error) {
 		o.Now = time.Now
 	}
 	w := &Worker{Options: o, refs: map[string]string{}}
+	w.health.since = o.Now()
 	add := func(ref, typ, rule string) error {
 		if old, ok := w.refs[ref]; ok && old != typ {
 			return fmt.Errorf("rule %s: list %q is used for both IPv4 and IPv6; a UniFi list holds one family", rule, ref)
@@ -113,9 +127,13 @@ func (w *Worker) Run(ctx context.Context) error {
 	expiry.Stop()
 	for {
 		res := w.Sync(ctx)
-		if res.Err != nil && ctx.Err() == nil {
+		if ctx.Err() != nil {
+			return nil
+		}
+		if res.Err != nil {
 			w.Log.Error("sync failed", "error", res.Err.Error())
 		}
+		w.record(res)
 		expiry.Stop()
 		if res.NextExpiry != nil {
 			expiry.Reset(max(time.Until(*res.NextExpiry)+time.Second, time.Second))
@@ -128,6 +146,63 @@ func (w *Worker) Run(ctx context.Context) error {
 		case <-expiry.C:
 		}
 	}
+}
+
+// record notes a pass's outcome for the health endpoint.
+func (w *Worker) record(res Result) {
+	w.health.mu.Lock()
+	defer w.health.mu.Unlock()
+	if res.Err != nil {
+		w.health.lastErr = truncate(res.Err.Error(), 300)
+		return
+	}
+	w.health.since, w.health.succeeded, w.health.fromCache, w.health.lastErr = w.Now(), true, !res.FromAPI, ""
+}
+
+// HealthWindow is how long the worker stays healthy without a successful
+// pass: three sync intervals, and at least five minutes, so one failed pass
+// is not enough.
+func (w *Worker) HealthWindow() time.Duration {
+	return max(5*time.Minute, 3*w.Config.SyncInterval)
+}
+
+// Healthy reports whether a pass succeeded within the health window (or the
+// worker started within it), and describes the state in one line.
+func (w *Worker) Healthy() (bool, string) {
+	w.health.mu.Lock()
+	defer w.health.mu.Unlock()
+	h := &w.health
+	age := w.Now().Sub(h.since).Round(time.Second)
+	var msg string
+	switch {
+	case h.succeeded && h.lastErr == "" && h.fromCache:
+		msg = fmt.Sprintf("in sync %s ago, from the cached desired state: the API is not answering", age)
+	case h.succeeded && h.lastErr == "":
+		msg = fmt.Sprintf("in sync %s ago", age)
+	case h.succeeded:
+		msg = fmt.Sprintf("last in sync %s ago; failing since: %s", age, h.lastErr)
+	case h.lastErr != "":
+		msg = fmt.Sprintf("not in sync since the start %s ago: %s", age, h.lastErr)
+	default:
+		msg = fmt.Sprintf("starting, %s ago", age)
+	}
+	return age <= w.HealthWindow(), msg
+}
+
+// HealthHandler serves GET /healthz: 200 while Healthy, 503 otherwise, with
+// its description.
+func (w *Worker) HealthHandler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(rw http.ResponseWriter, _ *http.Request) {
+		ok, msg := w.Healthy()
+		rw.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		rw.Header().Set("Cache-Control", "no-store")
+		if !ok {
+			rw.WriteHeader(http.StatusServiceUnavailable)
+		}
+		_, _ = fmt.Fprintln(rw, msg)
+	})
+	return mux
 }
 
 // listen holds the API's change-signal stream open, reconnecting with backoff.

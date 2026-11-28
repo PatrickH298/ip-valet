@@ -32,10 +32,9 @@ import (
 )
 
 var env struct {
-	skip      string
-	apiPublic string
-	apiAdmin  string
-	adminKey  string
+	skip     string
+	api      string // the API server: client, worker and admin routes on one listener
+	adminKey string
 }
 
 func TestMain(m *testing.M) { os.Exit(run(m)) }
@@ -77,12 +76,12 @@ func run(m *testing.M) int {
 		return 1
 	}
 	env.adminKey = newKey()
-	pub, adm := freeAddr(), freeAddr()
-	env.apiPublic, env.apiAdmin = "http://"+pub, "http://"+adm
+	addr := freeAddr()
+	env.api = "http://" + addr
 	// The API creates its database on start.
 	api := exec.Command(bin, "serve")
 	api.Env = append(os.Environ(), "IPVALET_DATABASE_URL="+u.String(), "IPVALET_ADMIN_KEY="+env.adminKey,
-		"IPVALET_LISTEN_ADDR="+pub, "IPVALET_ADMIN_LISTEN_ADDR="+adm, "IPVALET_METRICS_ADDR=", "IPVALET_LOG_LEVEL=warn",
+		"IPVALET_LISTEN_ADDR="+addr, "IPVALET_LOG_LEVEL=warn",
 		"IPVALET_SSE_HEARTBEAT=1s")
 	if os.Getenv("IPVALET_TEST_LOG") != "" {
 		api.Stdout, api.Stderr = os.Stderr, os.Stderr
@@ -94,7 +93,7 @@ func run(m *testing.M) int {
 	defer func() { _ = api.Process.Kill(); _ = api.Wait() }()
 	deadline := time.Now().Add(30 * time.Second)
 	for {
-		resp, err := http.Get(env.apiAdmin + "/readyz")
+		resp, err := http.Get(env.api + "/readyz")
 		if err == nil {
 			resp.Body.Close()
 			if resp.StatusCode == 200 {
@@ -151,7 +150,7 @@ func call(t *testing.T, base, key, method, path string, body any) (int, map[stri
 
 func admin(t *testing.T, want int, method, path string, body any) map[string]any {
 	t.Helper()
-	status, out := call(t, env.apiAdmin, env.adminKey, method, path, body)
+	status, out := call(t, env.api, env.adminKey, method, path, body)
 	if status != want {
 		t.Fatalf("%s %s: %d %v", method, path, status, out)
 	}
@@ -160,7 +159,7 @@ func admin(t *testing.T, want int, method, path string, body any) map[string]any
 
 func submit(t *testing.T, key, realm, user, group, prefix string) string {
 	t.Helper()
-	status, out := call(t, env.apiPublic, key, "POST", "/v1/submissions",
+	status, out := call(t, env.api, key, "POST", "/v1/submissions",
 		map[string]any{"realm": realm, "user": user, "groups": []string{group}, "prefix": prefix, "ttl": "1d"})
 	if status != 201 {
 		t.Fatalf("submit %s: %d %v", prefix, status, out)
@@ -211,7 +210,7 @@ func TestWorkerAgainstTheAPI(t *testing.T) {
 	ctl := unifitest.New("unifi-key")
 	ctl.AddPorts("Web ports", []int{443}, []int{8000, 8080}) // real controllers hold these too
 	defer ctl.Close()
-	apiURL, _ := url.Parse(env.apiPublic)
+	apiURL, _ := url.Parse(env.api)
 	ctlURL, _ := url.Parse(ctl.URL)
 	rule, err := rules.Parse("STAFF", "realm="+realm+" group=staff ipv4_list=staff-v4 ipv6_list=staff-v6")
 	if err != nil {
@@ -263,7 +262,7 @@ func TestWorkerAgainstTheAPI(t *testing.T) {
 		return strings.Join(ctl.Items("staff-v4"), " ") == "8.8.4.4/32 8.8.8.8/32"
 	})
 	waitFor(t, "the new entry to read active", func() bool { st, _, _ := entryOnWorker(t, newer); return st == "active" })
-	if status, _ := call(t, env.apiPublic, ckey, "DELETE", "/v1/entries/"+staff4, nil); status != 200 {
+	if status, _ := call(t, env.api, ckey, "DELETE", "/v1/entries/"+staff4, nil); status != 200 {
 		t.Fatalf("delete: %d", status)
 	}
 	waitFor(t, "8.8.8.8 out of staff-v4", func() bool { return strings.Join(ctl.Items("staff-v4"), " ") == "8.8.4.4/32" })

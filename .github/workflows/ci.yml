@@ -259,6 +259,12 @@ jobs:
           image="ip-valet-$COMPONENT:ci"
           docker run --rm "$image" version
           test "$(docker inspect -f '{{.Config.User}}' "$image")" = "nonroot:nonroot"
+          # A HEALTHCHECK runs the program's healthcheck command, which fails
+          # (exit 1, not 2 for an unknown command) with nothing running.
+          docker inspect -f '{{json .Config.Healthcheck.Test}}' "$image" | grep -q '"healthcheck"'
+          code=0
+          docker run --rm "$image" healthcheck || code=$?
+          test "$code" = 1
           # Any uid:gid runs it (Compose user:), hardened as the example runs it.
           docker run --rm --user 12345:23456 --read-only --cap-drop ALL \
             --security-opt no-new-privileges:true "$image" version
