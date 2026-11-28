@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -100,5 +101,86 @@ func TestInvalid(t *testing.T) {
 	env["IPVALET_UNIFI_VERIFY_TLS"] = "false"
 	if c, err := load(env, nil); err != nil || c.VerifyTLS {
 		t.Fatalf("local console without TLS checks: %v", err)
+	}
+}
+
+func TestRulesFile(t *testing.T) {
+	const path = "/config/rules.conf"
+	file := "# Lists\n" +
+		"lab realm=home group=lab family=ipv4 addresses=private\n" +
+		"    ipv4_list=lab4  # its own list\n" +
+		"vpn realm=vpn group=\"VPN users\" ipv4_list=v4 ipv6_list=v6\n"
+	env := base() // IPVALET_UNIFI_RULE_A and _B
+	env["IPVALET_UNIFI_RULES_FILE"] = path
+	c, err := load(env, map[string]string{path: file})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.RulesFile != path || len(c.Rules) != 4 {
+		t.Fatalf("%q %+v", c.RulesFile, c.Rules)
+	}
+	// Variables and the file together, sorted by name whatever the case.
+	for i, want := range []struct{ name, source string }{
+		{"A", "IPVALET_UNIFI_RULE_A"}, {"B", "IPVALET_UNIFI_RULE_B"}, {"lab", path + " line 2"}, {"vpn", path + " line 4"},
+	} {
+		if r := c.Rules[i]; r.Name != want.name || r.Source != want.source {
+			t.Errorf("rule %d: %s from %s, want %s from %s", i, r.Name, r.Source, want.name, want.source)
+		}
+	}
+	if r := c.Rules[2]; r.IPv4List != "lab4" || r.Addresses != "private" || r.Label() != "lab ("+path+" line 2)" {
+		t.Fatalf("%+v", r)
+	}
+	if c.Rules[3].Group != "VPN users" || c.Rules[0].Label() != "A" {
+		t.Fatalf("%+v", c.Rules)
+	}
+
+	// The file alone is enough.
+	env = base()
+	delete(env, "IPVALET_UNIFI_RULE_A")
+	delete(env, "IPVALET_UNIFI_RULE_B")
+	env["IPVALET_UNIFI_RULES_FILE"] = path
+	if c, err := load(env, map[string]string{path: file}); err != nil || len(c.Rules) != 2 {
+		t.Fatal(c.Rules, err)
+	}
+
+	for name, tc := range map[string]struct{ file, want string }{
+		"syntax":     {"  realm=home", "IPVALET_UNIFI_RULES_FILE: " + path + ": line 1: an indented line"},
+		"rule":       {"\nguests realm=home", "IPVALET_UNIFI_RULES_FILE: " + path + " line 2 (rule guests): ipv4_list is required"},
+		"same name":  {"a realm=home family=ipv4 ipv4_list=x", "(rule a): has the same name as the rule in IPVALET_UNIFI_RULE_A"},
+		"unreadable": {"", "IPVALET_UNIFI_RULES_FILE: no such file"},
+	} {
+		env := base()
+		env["IPVALET_UNIFI_RULES_FILE"] = path
+		files := map[string]string{path: tc.file}
+		if name == "unreadable" {
+			files = nil
+		}
+		if _, err := load(env, files); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: %v, want %q", name, err, tc.want)
+		}
+	}
+	env = base()
+	delete(env, "IPVALET_UNIFI_RULE_A")
+	delete(env, "IPVALET_UNIFI_RULE_B")
+	env["IPVALET_UNIFI_RULES_FILE"] = path
+	if _, err := load(env, map[string]string{path: "# nothing yet\n"}); err == nil ||
+		!strings.Contains(err.Error(), "at least one rule is required, in a variable or in IPVALET_UNIFI_RULES_FILE") {
+		t.Errorf("no rules: %v", err)
+	}
+}
+
+// The example rules file in deploy/ stays valid.
+func TestExampleRulesFile(t *testing.T) {
+	data, err := os.ReadFile("../../../../deploy/unifi-rules.example.conf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := base()
+	delete(env, "IPVALET_UNIFI_RULE_A")
+	delete(env, "IPVALET_UNIFI_RULE_B")
+	env["IPVALET_UNIFI_RULES_FILE"] = "/config/rules.conf"
+	c, err := load(env, map[string]string{"/config/rules.conf": string(data)})
+	if err != nil || len(c.Rules) != 3 {
+		t.Fatal(c.Rules, err)
 	}
 }

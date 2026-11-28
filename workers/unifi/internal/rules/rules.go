@@ -32,7 +32,8 @@ const (
 
 // Rule routes matching entries into UniFi lists.
 type Rule struct {
-	Name      string // from IPVALET_UNIFI_RULE_<NAME>, for logs
+	Name      string // from IPVALET_UNIFI_RULE_<NAME> or the rules file, for logs
+	Source    string // where it is defined: the variable, or the file and line
 	Realm     string // exact; never *
 	User      string // a name or *
 	Group     string // a name or *
@@ -40,6 +41,15 @@ type Rule struct {
 	Addresses string // public, private or both
 	IPv4List  string // list id or name; set when Family takes IPv4
 	IPv6List  string // list id or name; set when Family takes IPv6
+}
+
+// Label names the rule in messages, with its file and line when it comes
+// from a rules file.
+func (r Rule) Label() string {
+	if r.Source == "" || r.Source == "IPVALET_UNIFI_RULE_"+r.Name {
+		return r.Name
+	}
+	return r.Name + " (" + r.Source + ")"
 }
 
 func (r Rule) takesFamily(v6 bool) bool {

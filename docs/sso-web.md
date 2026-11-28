@@ -27,7 +27,8 @@ browser ──HTTPS──> reverse proxy ──> sso-web (:8091) ──client ke
 ## Who may do what
 
 The IdP says who someone is: a user name and groups. Rules
-(`IPVALET_SSO_RULE_<NAME>`) turn that into **grants**: one per realm, each with
+(`IPVALET_SSO_RULE_<NAME>` variables, or lines in `IPVALET_SSO_RULES_FILE`)
+turn that into **grants**: one per realm, each with
 the API group its entries carry, lifetimes and a manual-entry flag:
 
 - A rule takes people by user (a name or `*`) and group (a name or `*`). Its

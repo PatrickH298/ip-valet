@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/PatrickH298/ip-valet/clients/sso-web/internal/httpx"
+	"github.com/PatrickH298/ip-valet/clients/sso-web/internal/rulefile"
 	"github.com/PatrickH298/ip-valet/clients/sso-web/internal/rules"
 	"github.com/PatrickH298/ip-valet/clients/sso-web/internal/tlsclient"
 )
@@ -64,7 +65,8 @@ type Config struct {
 	OIDC     OIDC
 	SAML     SAML
 
-	Rules []rules.Rule
+	Rules     []rules.Rule
+	RulesFile string // the rules file read besides the rule variables, if any
 
 	DetectV4URL, DetectV6URL *url.URL // family-only addresses of the detection endpoint
 
@@ -97,6 +99,9 @@ const MaxMessage = 4000
 
 // RulePrefix starts the name of every rule variable.
 const RulePrefix = "IPVALET_SSO_RULE_"
+
+// RulesFileVar names the rules file, read besides the rule variables.
+const RulesFileVar = "IPVALET_SSO_RULES_FILE"
 
 // FromEnvironment loads the configuration from the process environment.
 func FromEnvironment() (Config, error) {
@@ -259,27 +264,7 @@ func Load(getenv Getenv, read ReadFile, environ Environ) (Config, error) {
 		l.fail("IPVALET_SSO_PROVIDER", "must be oidc or saml")
 	}
 
-	// One rule per IPVALET_SSO_RULE_<NAME>, in name order.
-	var names []string
-	for _, kv := range environ() {
-		name, _, _ := strings.Cut(kv, "=")
-		if strings.HasPrefix(name, RulePrefix) && len(name) > len(RulePrefix) {
-			names = append(names, name)
-		}
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		v, _ := getenv(name)
-		r, err := rules.Parse(strings.TrimPrefix(name, RulePrefix), v)
-		if err != nil {
-			l.fail(name, "%v", err)
-			continue
-		}
-		c.Rules = append(c.Rules, r)
-	}
-	if len(names) == 0 {
-		l.fail(RulePrefix+"<NAME>", "at least one rule is required (for example group=staff realm=office max_ttl=12h)")
-	}
+	c.Rules, c.RulesFile = l.loadRules(environ)
 
 	if raw := strings.TrimSpace(l.raw("IPVALET_SSO_DETECT_V4_URL", "")); raw != "" {
 		c.DetectV4URL = l.detectURL("IPVALET_SSO_DETECT_V4_URL", raw, c.PublicURL)
@@ -463,4 +448,74 @@ func (l *loader) pemSource(name string) tlsclient.Source {
 		return tlsclient.Source{PEM: []byte(v)}
 	}
 	return tlsclient.Source{}
+}
+
+// loadRules reads the rules: one per IPVALET_SSO_RULE_<NAME> variable, and
+// each in the rules file. Names are unique regardless of case; the rules come
+// back sorted by name.
+func (l *loader) loadRules(environ Environ) ([]rules.Rule, string) {
+	type def struct {
+		name, pairs string
+		where       string // the variable, or the file and line
+		inFile      bool
+	}
+	var defs []def
+	var vars []string
+	for _, kv := range environ() {
+		name, _, _ := strings.Cut(kv, "=")
+		if strings.HasPrefix(name, RulePrefix) && len(name) > len(RulePrefix) {
+			vars = append(vars, name)
+		}
+	}
+	sort.Strings(vars)
+	for _, name := range vars {
+		v, _ := l.get(name)
+		defs = append(defs, def{name: strings.TrimPrefix(name, RulePrefix), pairs: v, where: name})
+	}
+	path := strings.TrimSpace(l.raw(RulesFileVar, ""))
+	fileFailed := false
+	if path != "" {
+		if data, err := l.read(path); err != nil {
+			l.fail(RulesFileVar, "%v", err)
+			fileFailed = true
+		} else if fdefs, err := rulefile.Parse(data); err != nil {
+			l.fail(RulesFileVar, "%s: %v", path, err)
+			fileFailed = true
+		} else {
+			for _, d := range fdefs {
+				defs = append(defs, def{name: d.Name, pairs: d.Pairs, where: fmt.Sprintf("%s line %d", path, d.Line), inFile: true})
+			}
+		}
+	}
+	// fail reports a problem with d under the variable that holds it.
+	fail := func(d def, format string, args ...any) {
+		if d.inFile {
+			l.fail(RulesFileVar, "%s (rule %s): %s", d.where, d.name, fmt.Sprintf(format, args...))
+			return
+		}
+		l.fail(d.where, format, args...)
+	}
+	seen := map[string]string{}
+	var out []rules.Rule
+	for _, d := range defs {
+		key := strings.ToUpper(d.name)
+		if prev, dup := seen[key]; dup {
+			fail(d, "has the same name as the rule in %s (rule names are unique regardless of case)", prev)
+			continue
+		}
+		seen[key] = d.where
+		r, err := rules.Parse(d.name, d.pairs)
+		if err != nil {
+			fail(d, "%v", err)
+			continue
+		}
+		r.Source = d.where
+		out = append(out, r)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return strings.ToUpper(out[i].Name) < strings.ToUpper(out[j].Name) })
+	if len(defs) == 0 && !fileFailed {
+		l.fail(RulePrefix+"<NAME>", "at least one rule is required, in a variable or in %s (for example %s)",
+			RulesFileVar, "group=staff realm=office max_ttl=12h")
+	}
+	return out, path
 }

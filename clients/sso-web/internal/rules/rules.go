@@ -27,7 +27,8 @@ const Wildcard = "*"
 
 // Rule grants matching people a realm.
 type Rule struct {
-	Name    string // from IPVALET_SSO_RULE_<NAME>, for logs
+	Name    string // from IPVALET_SSO_RULE_<NAME> or the rules file, for logs
+	Source  string // where it is defined: the variable, or the file and line
 	Realm   string // an API realm; never *
 	User    string // an IdP user name or *
 	Group   string // an IdP group or *
@@ -54,6 +55,15 @@ type Grant struct {
 	Manual  bool
 	Private bool
 	Rules   []string // the rules that grant it
+}
+
+// Label names the rule in messages, with its file and line when it comes
+// from a rules file.
+func (r Rule) Label() string {
+	if r.Source == "" || r.Source == "IPVALET_SSO_RULE_"+r.Name {
+		return r.Name
+	}
+	return r.Name + " (" + r.Source + ")"
 }
 
 // Matches reports whether r takes id, and the API group its entries carry.

@@ -2,7 +2,7 @@
 
 [`compose.example.yaml`](compose.example.yaml) runs Postgres, the API server,
 the admin dashboard, the UniFi worker and the SSO web client with Docker Compose. Every setting is an environment
-variable, set or listed (commented out, with its default and a definition) in
+variable (rules can also come from a file, below), set or listed (commented out, with its default and a definition) in
 the file itself. Settings marked *secret* can come from files instead, such as
 Docker secrets; the file shows that setup commented out.
 
@@ -74,7 +74,8 @@ addresses: see [Exposing the API](#exposing-the-api).
    2. In `compose.yaml`, set `IPVALET_UNIFI_API_KEY` to that key,
       `IPVALET_UNIFI_CONTROLLER_URL` and `IPVALET_UNIFI_CONTROLLER_KEY` to your
       console and a UniFi API key, and write the rules
-      (`IPVALET_UNIFI_RULE_<NAME>`) that put entries into lists. The
+      (`IPVALET_UNIFI_RULE_<NAME>`, or a [rules file](#rules-in-a-file)) that
+      put entries into lists. The
       [worker's README](../workers/unifi/README.md) explains the rules.
    3. See what it would do, then start it:
 
@@ -99,7 +100,8 @@ addresses: see [Exposing the API](#exposing-the-api).
       metadata at `<IPVALET_SSO_PUBLIC_URL>/saml/metadata`. Have it send the
       user's groups.
    3. In `compose.yaml`, set `IPVALET_SSO_PUBLIC_URL`, `IPVALET_SSO_API_KEY`,
-      the provider's settings and the rules (`IPVALET_SSO_RULE_<NAME>`), and
+      the provider's settings and the rules (`IPVALET_SSO_RULE_<NAME>`, or a
+      [rules file](#rules-in-a-file)), and
       `IPVALET_SSO_TRUSTED_PROXIES` to your reverse proxy's address. The
       [client's README](../clients/sso-web/README.md) explains the rules and
       the detection hosts for the other address family.
@@ -112,6 +114,39 @@ addresses: see [Exposing the API](#exposing-the-api).
       ```bash
       docker compose up -d sso-web
       ```
+
+## Rules in a file
+
+The UniFi worker's and sso-web's rules can live in a file instead of, or
+besides, `IPVALET_UNIFI_RULE_<NAME>` and `IPVALET_SSO_RULE_<NAME>`
+variables. Each rule is a name, then the same `key=value` pairs a variable
+holds; indented lines continue a rule, and `#` starts a comment. The examples
+explain every key:
+[`unifi-rules.example.conf`](unifi-rules.example.conf) and
+[`sso-web-rules.example.conf`](sso-web-rules.example.conf).
+
+1. Copy an example into a directory of its own, and edit it:
+
+   ```bash
+   mkdir -p config/sso-web && cp sso-web-rules.example.conf config/sso-web/rules.conf
+   ```
+
+2. In `compose.yaml`, uncomment the service's `./config/...:/config:ro`
+   volume and `IPVALET_SSO_RULES_FILE: /config/rules.conf` (or
+   `IPVALET_UNIFI_RULES_FILE`). Remove the example rule variables you do not
+   want; rules from both places apply, and names must differ regardless of
+   case.
+3. Check, then restart the service. The file is read at start only:
+
+   ```bash
+   docker compose run --rm sso-web check && docker compose up -d sso-web
+   ```
+
+The file must be readable by the service's user (uid 65532 unless you chose
+another). Mount its directory rather than the file itself, so an editor that
+replaces the file on save does not leave the container with the old one.
+A mistake stops the service at start, with the file, the line and the rule
+named.
 
 ## Using secrets instead of environment variables
 
