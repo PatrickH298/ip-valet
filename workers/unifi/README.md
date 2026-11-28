@@ -52,11 +52,12 @@ When several entries share a prefix, the prefix counts as applied if any of them
 went into a list. Keep the worker's subscriptions in the API about as narrow as
 its rules, so entries it is not meant to apply are not routed to it at all.
 
-### Rules in the environment
+### Writing rules
 
 Each rule is one variable, `IPVALET_UNIFI_RULE_<NAME>`, whose value is
-space-separated `key=value` pairs. `<NAME>` labels the rule in logs. Quote a
-value that has spaces.
+space-separated `key=value` pairs, or a line in a rules file
+([below](#rules-in-a-file)). `<NAME>` labels the rule in logs. Quote a value
+that has spaces.
 
 ```bash
 IPVALET_UNIFI_RULE_STAFF='realm=home group=staff ipv4_list=staff-v4 ipv6_list=staff-v6'
@@ -77,6 +78,33 @@ A list named by **name** is created if it does not exist (unless
 `IPVALET_UNIFI_CREATE_LISTS=false`); one named by **id** must exist. A UniFi
 list holds one family, so a list cannot be both a rule's `ipv4_list` and
 another's `ipv6_list`.
+
+### Rules in a file
+
+Set `IPVALET_UNIFI_RULES_FILE` to a file of rules, read besides the
+variables. Each rule is a name, then the same pairs a variable holds:
+
+```
+# Everyone in the office realm.
+office   realm=office
+         ipv4_list=ip-valet-office-v4 ipv6_list=ip-valet-office-v6
+
+lab      realm=office group=lab family=ipv4 addresses=private   # a comment
+         ipv4_list=ip-valet-lab
+```
+
+- **Continuation:** a line that starts with a space or a tab continues the
+  rule above it.
+- **Comments:** `#` at the start of a line, or after a space, starts one,
+  except inside a quoted value.
+- **Names:** letters, digits, `_`, `.` and `-`, at most 64. They must differ
+  from each other and from the variables' names, regardless of case.
+- **Reading:** at start only, so restart the worker after a change. A mistake
+  stops it, naming the file, the line and the rule.
+
+[`deploy/unifi-rules.example.conf`](../../deploy/unifi-rules.example.conf)
+explains every key. In Compose, mount the directory that holds the file
+([Deployment](../../deploy/README.md#rules-in-a-file)).
 
 > **The lists named in rules belong to the worker.** Every sync replaces their
 > contents. Anything added to them by hand in the UniFi UI is removed on the next
@@ -154,7 +182,8 @@ holds the value, such as a Docker secret.
 | `IPVALET_UNIFI_API_KEY` *(secret)* | required | The worker's key |
 | `IPVALET_UNIFI_CONTROLLER_URL` | required | The UniFi Network integration API: `https://<console>/proxy/network/integration`, or `https://api.ui.com/v1/connector/consoles/<console id>/proxy/network/integration` |
 | `IPVALET_UNIFI_CONTROLLER_KEY` *(secret)* | required | A UniFi API key. It can reach the whole Network API, so give it to this worker only |
-| `IPVALET_UNIFI_RULE_<NAME>` | at least one | A rule; see above |
+| `IPVALET_UNIFI_RULE_<NAME>` | at least one rule, here or in the file | A rule; see above |
+| `IPVALET_UNIFI_RULES_FILE` | none | A file of rules, read besides the variables; see [Rules in a file](#rules-in-a-file) |
 | `IPVALET_UNIFI_SITE` | `Default` | The UniFi site, by name or id |
 | `IPVALET_UNIFI_VERIFY_TLS` | `true` | Check the controller's TLS certificate. `false` accepts a local console's self-signed certificate; it is refused for the cloud connector |
 | `IPVALET_UNIFI_CREATE_LISTS` | `true` | Create lists that rules name, by name, when they do not exist |

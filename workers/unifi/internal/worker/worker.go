@@ -92,12 +92,12 @@ func New(o Options) (*Worker, error) {
 	}
 	for _, r := range o.Config.Rules {
 		if r.IPv4List != "" {
-			if err := add(r.IPv4List, unifi.TypeIPv4, r.Name); err != nil {
+			if err := add(r.IPv4List, unifi.TypeIPv4, r.Label()); err != nil {
 				return nil, err
 			}
 		}
 		if r.IPv6List != "" {
-			if err := add(r.IPv6List, unifi.TypeIPv6, r.Name); err != nil {
+			if err := add(r.IPv6List, unifi.TypeIPv6, r.Label()); err != nil {
 				return nil, err
 			}
 		}

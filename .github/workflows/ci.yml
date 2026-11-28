@@ -94,8 +94,8 @@ jobs:
           names=()
           if grep -qE '^(api/|spec/|\.github/workflows/)' <<<"$files"; then names+=(api); fi
           if grep -qE '^(dashboard/|api/|spec/|\.github/workflows/)' <<<"$files"; then names+=(dashboard); fi
-          if grep -qE '^(workers/unifi/|api/|spec/|\.github/workflows/)' <<<"$files"; then names+=(unifi); fi
-          if grep -qE '^(clients/sso-web/|api/|spec/|\.github/workflows/)' <<<"$files"; then names+=(sso-web); fi
+          if grep -qE '^(workers/unifi/|api/|spec/|\.github/workflows/|deploy/unifi-rules)' <<<"$files"; then names+=(unifi); fi
+          if grep -qE '^(clients/sso-web/|api/|spec/|\.github/workflows/|deploy/sso-web-rules)' <<<"$files"; then names+=(sso-web); fi
           json="$(pick "${names[@]}")"
           echo "Components to check: $json"
           echo "components=$json" >> "$GITHUB_OUTPUT"

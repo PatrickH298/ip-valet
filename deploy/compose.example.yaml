@@ -2,7 +2,8 @@
 # dashboard, the UniFi worker and the SSO web client. See deploy/README.md for
 # the first start.
 #
-# Every setting is an environment variable. The required ones are set below;
+# Every setting is an environment variable (the UniFi worker's and sso-web's
+# rules can also come from a file). The required ones are set below;
 # every optional one is listed commented out, with its default and what it
 # does. A variable marked (secret) can instead be read from a file by adding
 # _FILE to its name (for example IPVALET_DATABASE_URL_FILE), such as a Docker
@@ -232,6 +233,12 @@ services:
       # contents of every list a rule names; lists named in no rule are untouched.
       IPVALET_UNIFI_RULE_DEFAULT: realm=default ipv4_list=ip-valet-v4 ipv6_list=ip-valet-v6
       # IPVALET_UNIFI_RULE_LAB: realm=default group=lab family=ipv4 addresses=private ipv4_list=ip-valet-lab
+      # Rules can also come from a file, read besides these variables: each
+      # rule is a name, then the same key=value pairs, as in
+      # deploy/unifi-rules.example.conf. Rule names must differ, regardless
+      # of case. Read at start: restart the worker after changing it. Mount
+      # the directory that holds it (see volumes below).
+      # IPVALET_UNIFI_RULES_FILE: /config/rules.conf
 
       # ---- Optional; the values shown are the defaults ----
       # The UniFi site, by name or id.
@@ -280,6 +287,8 @@ services:
       - unifi-data:/data
       # Client certificate and CA for mutual TLS to the API (see above).
       # - ./certs/unifi:/certs:ro
+      # The rules file (IPVALET_UNIFI_RULES_FILE).
+      # - ./config/unifi:/config:ro
 
   sso-web:
     image: ghcr.io/patrickh298/ip-valet-sso-web:main # built from main; pin a release tag once there is one
@@ -362,6 +371,12 @@ services:
       # Quote a value with spaces: group="IT Staff".
       IPVALET_SSO_RULE_STAFF: group=staff realm=default max_ttl=12h
       # IPVALET_SSO_RULE_ADMINS: group=admins realm=default max_ttl=30d ttl=7d manual=yes
+      # Rules can also come from a file, read besides these variables: each
+      # rule is a name, then the same key=value pairs, as in
+      # deploy/sso-web-rules.example.conf. Rule names must differ, regardless
+      # of case. Read at start: restart sso-web after changing it. Mount the
+      # directory that holds it (see volumes below).
+      # IPVALET_SSO_RULES_FILE: /config/rules.conf
 
       # ---- Optional; the values shown are the defaults ----
       # Peers whose X-Forwarded-For and X-Forwarded-Proto headers are believed:
@@ -428,9 +443,11 @@ services:
       # Log level: debug, info, warn or error.
       # IPVALET_SSO_LOG_LEVEL: info
     # secrets: [sso_web_key, sso_web_oidc_secret]
-    # Client certificate and CA for mutual TLS to the API (see above).
     # volumes:
+    #   # Client certificate and CA for mutual TLS to the API (see above).
     #   - ./certs/sso-web:/certs:ro
+    #   # The rules file (IPVALET_SSO_RULES_FILE).
+    #   - ./config/sso-web:/config:ro
     ports:
       - "8091:8091" # the site
       # - "8092:8092" # address detection, with IPVALET_SSO_DETECT_LISTEN_ADDR

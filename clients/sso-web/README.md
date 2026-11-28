@@ -55,7 +55,8 @@ Put it behind your reverse proxy with TLS, and set
 ## Rules
 
 One environment variable per rule, `IPVALET_SSO_RULE_<NAME>`, holding
-space-separated `key=value` pairs:
+space-separated `key=value` pairs, or the same rules in a file
+([below](#rules-in-a-file)):
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -113,6 +114,34 @@ plain words:
 - **TTL, manual entry:** the person is told the limit.
 
 Each realm is submitted separately, so a limit in one never blocks another.
+
+### Rules in a file
+
+Set `IPVALET_SSO_RULES_FILE` to a file of rules, read besides the variables.
+Each rule is a name, then the same pairs a variable holds:
+
+```
+# Staff: 12 hours in the office.
+staff    group=staff realm=office max_ttl=12h
+
+admins   group=admins realm=office max_ttl=24h   # a comment
+         manual=yes
+```
+
+- **Continuation:** a line that starts with a space or a tab continues the
+  rule above it.
+- **Comments:** `#` at the start of a line, or after a space, starts one,
+  except inside a quoted value (`group="#ops"`).
+- **Names:** letters, digits, `_`, `.` and `-`, at most 64. They must differ
+  from each other and from the variables' names, regardless of case
+  (`staff` and `IPVALET_SSO_RULE_STAFF` clash).
+- **Reading:** at start only, so restart sso-web after a change. A mistake
+  stops it, naming the file, the line and the rule. `check` lists each rule
+  with the file and line it came from.
+
+[`deploy/sso-web-rules.example.conf`](../../deploy/sso-web-rules.example.conf)
+explains every key. In Compose, mount the directory that holds the file
+([Deployment](../../deploy/README.md#rules-in-a-file)).
 
 **Private addresses.** A rule without `private=yes` refuses private
 addresses, and subnets that overlap one, before anything reaches the API:

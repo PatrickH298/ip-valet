@@ -123,7 +123,7 @@ func serve(ctx context.Context, env Env) int {
 		log.Info("serving address detection", "addr", detectLn.Addr().String())
 	}
 	log.Info("serving", "addr", ln.Addr().String(), "version", Version, "public_url", cfg.PublicURL.String(),
-		"provider", cfg.Provider, "rules", len(cfg.Rules), "api", cfg.APIURL.Redacted())
+		"provider", cfg.Provider, "rules", len(cfg.Rules), "rules_file", cfg.RulesFile, "api", cfg.APIURL.Redacted())
 	if err := site.Serve(ctx, ln, detectLn, cfg.ShutdownTimeout); err != nil {
 		log.Error("serving", "error", err.Error())
 		return 1
@@ -227,7 +227,7 @@ func checkRealms(ctx context.Context, client *ipvalet.Client, rs []rules.Rule) [
 				text: fmt.Sprintf("the API server refused IPVALET_SSO_API_KEY (%s); it must be an active client key", ae.Code)})
 		case isAPI && ae.Code == "realm_not_allowed":
 			out = append(out, problem{level: slog.LevelError, text: fmt.Sprintf("the client key's client is not bound to "+
-				"realm %q, so registrations there fail (rule %s); bind the client to it in the dashboard", r.Realm, r.Name)})
+				"realm %q, so registrations there fail (rule %s); bind the client to it in the dashboard", r.Realm, r.Label())})
 		case isAPI && ae.Status == 0 || isAPI && ae.Status >= 500:
 			return append(out, problem{level: slog.LevelWarn,
 				text: "the API server is not answering yet: " + err.Error()})
@@ -267,7 +267,7 @@ func check(ctx context.Context, env Env) int {
 			manual = ", may enter addresses"
 		}
 		fmt.Fprintf(out, "  %s: %s → realm %s as group %s; one click %s, at most %s%s\n",
-			r.Name, strings.Join(who, " and "), r.Realm, as, r.TTL, r.MaxTTL, manual)
+			r.Label(), strings.Join(who, " and "), r.Realm, as, r.TTL, r.MaxTTL, manual)
 	}
 	failed := false
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))

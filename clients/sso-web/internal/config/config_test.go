@@ -152,3 +152,82 @@ func TestErrors(t *testing.T) {
 		t.Fatalf("%d errors: %v", n, err)
 	}
 }
+
+func TestRulesFile(t *testing.T) {
+	const path = "/config/rules.conf"
+	file := "# Office rules\n" +
+		"admins group=admins realm=office max_ttl=24h\n" +
+		"       manual=yes\n" +
+		"vpn group=\"VPN users\" realm=vpn max_ttl=30d ttl=7d  # VPN\n"
+	env := base() // IPVALET_SSO_RULE_STAFF
+	env["IPVALET_SSO_RULES_FILE"] = path
+	c, err := load(t, env, map[string]string{path: file})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.RulesFile != path || len(c.Rules) != 3 {
+		t.Fatalf("%q %+v", c.RulesFile, c.Rules)
+	}
+	// Variables and the file together, sorted by name whatever the case.
+	for i, want := range []struct{ name, source string }{
+		{"admins", path + " line 2"}, {"STAFF", "IPVALET_SSO_RULE_STAFF"}, {"vpn", path + " line 4"},
+	} {
+		if r := c.Rules[i]; r.Name != want.name || r.Source != want.source {
+			t.Errorf("rule %d: %s from %s, want %s from %s", i, r.Name, r.Source, want.name, want.source)
+		}
+	}
+	if !c.Rules[0].Manual || c.Rules[2].Group != "VPN users" || c.Rules[0].Label() != "admins ("+path+" line 2)" ||
+		c.Rules[1].Label() != "STAFF" {
+		t.Fatalf("%+v", c.Rules)
+	}
+
+	// The file alone is enough.
+	delete(env, "IPVALET_SSO_RULE_STAFF")
+	if c, err := load(t, env, map[string]string{path: file}); err != nil || len(c.Rules) != 2 {
+		t.Fatal(c.Rules, err)
+	}
+
+	for name, tc := range map[string]struct {
+		file, want string
+		withVar    bool
+	}{
+		"syntax":     {file: "  realm=office", want: "IPVALET_SSO_RULES_FILE: " + path + ": line 1: an indented line"},
+		"rule":       {file: "\nguests group=guests realm=office", want: "IPVALET_SSO_RULES_FILE: " + path + " line 2 (rule guests): max_ttl is required"},
+		"same name":  {file: "staff group=x realm=office max_ttl=1h", withVar: true, want: "(rule staff): has the same name as the rule in IPVALET_SSO_RULE_STAFF"},
+		"no rules":   {file: "# nothing yet\n", want: "at least one rule is required, in a variable or in IPVALET_SSO_RULES_FILE"},
+		"unreadable": {want: "IPVALET_SSO_RULES_FILE: file does not exist"},
+	} {
+		env := base()
+		delete(env, "IPVALET_SSO_RULE_STAFF")
+		if tc.withVar {
+			env["IPVALET_SSO_RULE_STAFF"] = "group=staff realm=office max_ttl=12h"
+		}
+		env["IPVALET_SSO_RULES_FILE"] = path
+		files := map[string]string{path: tc.file}
+		if name == "unreadable" {
+			files = nil
+		}
+		_, err := load(t, env, files)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: %v, want %q", name, err, tc.want)
+		}
+		if name == "unreadable" && strings.Contains(err.Error(), "at least one rule") {
+			t.Errorf("unreadable: also blamed the missing rules: %v", err)
+		}
+	}
+}
+
+// The example rules file in deploy/ stays valid.
+func TestExampleRulesFile(t *testing.T) {
+	data, err := os.ReadFile("../../../../deploy/sso-web-rules.example.conf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := base()
+	delete(env, "IPVALET_SSO_RULE_STAFF")
+	env["IPVALET_SSO_RULES_FILE"] = "/config/rules.conf"
+	c, err := load(t, env, map[string]string{"/config/rules.conf": string(data)})
+	if err != nil || len(c.Rules) != 4 {
+		t.Fatal(c.Rules, err)
+	}
+}

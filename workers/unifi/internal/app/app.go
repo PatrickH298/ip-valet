@@ -107,7 +107,7 @@ func Main(ctx context.Context, args []string, env Env) int {
 			cfg.DataDir = ""
 		}
 	}
-	log.Info("starting", "version", Version, "instance", cfg.Instance, "rules", len(cfg.Rules),
+	log.Info("starting", "version", Version, "instance", cfg.Instance, "rules", len(cfg.Rules), "rules_file", cfg.RulesFile,
 		"api", cfg.APIURL.Redacted(), "controller", cfg.ControllerURL.Redacted(), "site", cfg.Site)
 	if cfg.HealthAddr != "" {
 		stopHealth, err := serveHealth(ctx, cfg.HealthAddr, w, log)

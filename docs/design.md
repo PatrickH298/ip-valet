@@ -325,7 +325,7 @@ The API server is written in Go: `net/http` (method-and-path routing, SSE), `net
 | Deployment | `deploy/compose.example.yaml`: Postgres, the API, the dashboard, the UniFi worker and sso-web on one network, configured by environment variables (secrets optional), the API and dashboard with a read-only filesystem, no capabilities and `no-new-privileges`. The API creates its database on first start. Every image has a healthcheck (each program checks itself, as the images have no shell), and the other services start once the API is ready. |
 | Dependencies | Weekly update pull requests (Dependabot for now, Renovate later); govulncheck in every CI run, including the weekly one. |
 | Metrics | Prometheus, at `/metrics` on the API's port, off by default (`IPVALET_METRICS=true`; the reverse proxy limits who reaches it): submissions by result code, per-worker `last_seen_at`, per-worker revision lag (current revision minus `applied_revision`), connected workers. External monitoring alerts when a worker falls behind or goes quiet. |
-| Configuration | Environment variables only, with built-in defaults (for example `IPVALET_DEFAULT_TTL=30d`); secrets also accept `_FILE` variants, so Docker secrets work but are never required. |
+| Configuration | Environment variables, with built-in defaults (for example `IPVALET_DEFAULT_TTL=30d`); secrets also accept `_FILE` variants, so Docker secrets work but are never required. The UniFi worker's and sso-web's rules can also come from a rules file, in the same `key=value` syntax, read besides the variables. |
 | Existing data | Start empty; no import from `unifi-ip-valet`. |
 
 **Ready for a second instance.** One API instance runs today. To keep a second one possible:
