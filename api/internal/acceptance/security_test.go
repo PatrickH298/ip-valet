@@ -37,11 +37,11 @@ func rawDo(t *testing.T, method, url, key string) int {
 // /metrics by path.
 func TestOneListener(t *testing.T) {
 	t.Parallel()
-	h := testutil.New(t, nil)
+	h := testutil.New(t, map[string]string{"IPVALET_METRICS": "true"})
 	s := h.Basic("r")
 	srv := httptest.NewServer(h.Inst.App.Handler())
 	t.Cleanup(srv.Close)
-	off := httptest.NewServer(testutil.New(t, map[string]string{"IPVALET_METRICS": "false"}).Inst.App.Handler())
+	off := httptest.NewServer(testutil.New(t, nil).Inst.App.Handler()) // metrics are off by default
 	t.Cleanup(off.Close)
 
 	cases := []struct {
@@ -56,7 +56,7 @@ func TestOneListener(t *testing.T) {
 		{"readyz", srv.URL + "/readyz", "", 200},
 		{"metrics", srv.URL + "/metrics", "", 200},
 		{"POST metrics", srv.URL + "/metrics", "", 405},
-		{"metrics turned off", off.URL + "/metrics", "", 404},
+		{"metrics off by default", off.URL + "/metrics", "", 404},
 	}
 	for _, c := range cases {
 		method := "GET"

@@ -17,7 +17,8 @@ info:
 
     **One port.** Everything is served on one port (8080 by default): the
     client and worker APIs, the admin API under `/v1/admin/`, `/healthz`,
-    `/readyz` and Prometheus metrics at `/metrics` (outside this contract).
+    `/readyz` and, when turned on, Prometheus metrics at `/metrics`
+    (outside this contract).
     A reverse proxy in front limits who reaches `/v1/admin/` and `/metrics`
     by path.
 

@@ -11,8 +11,9 @@
 #
 # All services share the project's default network, so any container on it
 # reaches the API directly at http://api:8080: the client and worker APIs, the
-# admin API under /v1/admin/, and Prometheus metrics at /metrics. A reverse
-# proxy in front decides who reaches /v1/admin/ and /metrics (deploy/README.md).
+# admin API under /v1/admin/, and Prometheus metrics at /metrics once they are
+# turned on. A reverse proxy in front decides who reaches /v1/admin/ and
+# /metrics (deploy/README.md).
 #
 # Every ip-valet image has a healthcheck, which the services below use: the
 # others start once the API is ready (its database too).
@@ -66,9 +67,10 @@ services:
       # and worker APIs, the admin API (/v1/admin/), /healthz, /readyz and
       # /metrics.
       # IPVALET_LISTEN_ADDR: ":8080"
-      # Serve Prometheus metrics at /metrics. They need no key and name realms
-      # and workers, so let only your Prometheus reach them (deploy/README.md).
-      # IPVALET_METRICS: "true"
+      # Serve Prometheus metrics at /metrics (true or false). They need no key
+      # and name realms and workers, so when you turn them on, let only your
+      # Prometheus reach them (deploy/README.md).
+      # IPVALET_METRICS: "false"
       # (secret) An admin key accepted besides the keys in the database, in the
       # form ipv_<16 base32>_<52 base32>. Unset by default.
       # IPVALET_ADMIN_KEY: ""
@@ -109,10 +111,11 @@ services:
       # IPVALET_LOG_LEVEL: info
     # secrets: [ipvalet_database_url, ipvalet_admin_key]
     ports:
-      # Everything, the admin API and metrics included. Put a reverse proxy in
-      # front that limits /v1/admin/ and /metrics to your own addresses, and
-      # publish this port on loopback only ("127.0.0.1:8080:8080") or not at
-      # all when the proxy shares a network with the API.
+      # Everything, the admin API (and metrics, if on) included. Put a
+      # reverse proxy in front that limits /v1/admin/ and /metrics to your own
+      # addresses, and publish this port on loopback only
+      # ("127.0.0.1:8080:8080") or not at all when the proxy shares a network
+      # with the API.
       - "8080:8080"
 
   dashboard:

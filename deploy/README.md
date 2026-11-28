@@ -8,7 +8,7 @@ Docker secrets; the file shows that setup commented out.
 
 | Port | Service | Serves |
 | --- | --- | --- |
-| 8080 | `api` | Everything: the client and worker APIs, the admin API (`/v1/admin/`), `/healthz`, `/readyz` and Prometheus `/metrics` |
+| 8080 | `api` | Everything: the client and worker APIs, the admin API (`/v1/admin/`), `/healthz`, `/readyz` and Prometheus `/metrics` (off by default) |
 | 8090 | `dashboard` | Admin dashboard |
 | 8091 | `sso-web` | The registration website, and `/detect` |
 | 8092 | `sso-web` | Address detection alone, with `IPVALET_SSO_DETECT_LISTEN_ADDR` (not published in the example) |
@@ -189,7 +189,7 @@ The API serves everything on one port, and the path tells the parts apart:
 | `/v1/entries`, `/v1/submissions`, `/v1/events` | clients: sso-web, scripts, apps | a client key |
 | `/v1/worker/` | workers | a worker key |
 | `/v1/admin/` | the dashboard and admins' scripts | an admin key |
-| `/metrics` | your Prometheus | none |
+| `/metrics` (with `IPVALET_METRICS=true`) | your Prometheus | none |
 | `/healthz`, `/readyz` | health checks | none |
 
 Every API route needs a key, and repeated failures from one network are
@@ -252,8 +252,8 @@ api.example.com {
 }
 ```
 
-Set `IPVALET_METRICS=false` on the `api` service if you do not collect
-metrics at all.
+Metrics are off unless you set `IPVALET_METRICS=true` on the `api` service; a
+request for `/metrics` then gets 404 from the API, wherever it comes from.
 
 **Other ways in.** Anything that reaches port 8080 without the proxy bypasses
 these limits. Publish it on loopback only (`"127.0.0.1:8080:8080"`), or not at

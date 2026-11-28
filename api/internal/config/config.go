@@ -150,18 +150,15 @@ func Load(getenv Getenv, read ReadFile) (Config, error) {
 	if c.ListenAddr == "" {
 		l.fail("IPVALET_LISTEN_ADDR", "must not be empty")
 	}
-	c.Metrics = l.boolean("IPVALET_METRICS", "true")
+	c.Metrics = l.boolean("IPVALET_METRICS", "false")
 	// The admin API and metrics once had listeners of their own.
 	if v, ok := l.get("IPVALET_ADMIN_LISTEN_ADDR"); ok && strings.TrimSpace(v) != "" {
 		c.Ignored = append(c.Ignored, "IPVALET_ADMIN_LISTEN_ADDR is ignored: the admin API is served at /v1/admin "+
 			"on IPVALET_LISTEN_ADDR")
 	}
-	if v, ok := l.get("IPVALET_METRICS_ADDR"); ok {
-		if _, explicit := l.get("IPVALET_METRICS"); strings.TrimSpace(v) == "" && !explicit {
-			c.Metrics = false
-		}
-		c.Ignored = append(c.Ignored, "IPVALET_METRICS_ADDR is ignored: metrics are served at /metrics on "+
-			"IPVALET_LISTEN_ADDR (IPVALET_METRICS=false turns them off)")
+	if _, ok := l.get("IPVALET_METRICS_ADDR"); ok {
+		c.Ignored = append(c.Ignored, "IPVALET_METRICS_ADDR is ignored: metrics are off unless IPVALET_METRICS=true, "+
+			"which serves them at /metrics on IPVALET_LISTEN_ADDR")
 	}
 
 	adminKey, haveKey := l.secret("IPVALET_ADMIN_KEY")

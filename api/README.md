@@ -82,7 +82,7 @@ Durations use Go syntax (`90s`, `15m`, `36h`) plus a `d` suffix for whole days
 | `IPVALET_DATABASE_URL` *(secret)* | required | Postgres connection string (Postgres 16 or newer). A database that does not exist is created, if the role may create databases |
 | `IPVALET_DB_MAX_CONNS` | `10` | Pool size; one more connection is held for `LISTEN` |
 | `IPVALET_LISTEN_ADDR` | `:8080` | Address the server listens on (plain HTTP), for everything: the client, worker and admin APIs, health and metrics |
-| `IPVALET_METRICS` | `true` | Serve Prometheus metrics at `/metrics` |
+| `IPVALET_METRICS` | `false` | Serve Prometheus metrics at `/metrics`. They need no key, so let only your Prometheus reach them |
 | `IPVALET_ADMIN_KEY` *(secret)* | unset | An admin key accepted in addition to database keys |
 | `IPVALET_ADMIN_KEY_HASH` | unset | Alternative to `IPVALET_ADMIN_KEY`: `<keyid>:<hex sha256 of secret>` from `hash-key`. Setting both is an error. |
 | `IPVALET_DEFAULT_TTL` | `30d` | Max TTL of the TTL rule seeded into each new realm |
@@ -105,8 +105,7 @@ them later does not alter existing rules.
 
 `IPVALET_ADMIN_LISTEN_ADDR` and `IPVALET_METRICS_ADDR`, from when the admin
 API and metrics had ports of their own, are ignored with a warning at start.
-An empty `IPVALET_METRICS_ADDR`, which turned metrics off, still does, unless
-`IPVALET_METRICS` is set.
+Metrics are now off unless `IPVALET_METRICS` is `true`.
 
 ## Endpoints without authentication
 
@@ -115,9 +114,9 @@ An empty `IPVALET_METRICS_ADDR`, which turned metrics off, still does, unless
   `LISTEN` connection is up. Otherwise it returns 503. The database check is
   reused for a second, so probes cost at most one query per second. The
   image's healthcheck asks it.
-- `GET /metrics` returns Prometheus metrics, unless `IPVALET_METRICS` is
-  `false`. They name realms and workers, so let only your Prometheus reach
-  them.
+- `GET /metrics` returns Prometheus metrics when `IPVALET_METRICS` is
+  `true` (it is off by default). They name realms and workers, so let only
+  your Prometheus reach them.
 
 Logs are JSON on stdout: one access line per request with the method, route
 pattern, status, duration, actor, the person an admin key acted for

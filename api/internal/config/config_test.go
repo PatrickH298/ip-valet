@@ -27,7 +27,7 @@ func TestDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.DBMaxConns != 10 || c.ListenAddr != ":8080" || !c.Metrics || len(c.Ignored) != 0 || c.DefaultTTL != 30*24*time.Hour ||
+	if c.DBMaxConns != 10 || c.ListenAddr != ":8080" || c.Metrics || len(c.Ignored) != 0 || c.DefaultTTL != 30*24*time.Hour ||
 		c.DefaultPrefixV4 != 32 || c.DefaultPrefixV6 != 64 || c.AuthFailuresPerMinute != 10 || c.AdminKeySource != "" || c.MaxStreamsPerKey != 4 || len(c.TrustedProxies) != 2 ||
 		c.RetentionEntries != 90*24*time.Hour || c.RetentionAudit != 365*24*time.Hour || c.PurgeInterval != time.Hour ||
 		c.SSEHeartbeat != 20*time.Second || c.ClientEventsRecheck != 30*time.Second || c.MaxBodyBytes != 65536 ||
@@ -39,12 +39,12 @@ func TestDefaults(t *testing.T) {
 func TestSecretsAndErrors(t *testing.T) {
 	key, _ := auth.NewKey()
 	c, err := Load(env(map[string]string{
-		"IPVALET_DATABASE_URL_FILE": "/run/db", "IPVALET_ADMIN_KEY_FILE": "/run/key", "IPVALET_METRICS": "no",
+		"IPVALET_DATABASE_URL_FILE": "/run/db", "IPVALET_ADMIN_KEY_FILE": "/run/key", "IPVALET_METRICS": "yes",
 	}), files(map[string]string{"/run/db": "postgres://from-file\n", "/run/key": key.String() + "\n"}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.DatabaseURL != "postgres://from-file" || c.AdminKeyID != key.ID || string(c.AdminKeyHash) != string(key.Hash()) || c.Metrics {
+	if c.DatabaseURL != "postgres://from-file" || c.AdminKeyID != key.ID || string(c.AdminKeyHash) != string(key.Hash()) || !c.Metrics {
 		t.Fatalf("got %+v", c)
 	}
 
@@ -102,20 +102,19 @@ func TestAdminSettings(t *testing.T) {
 }
 
 // The admin API and metrics once had listeners of their own. Their settings
-// are ignored with a warning; an empty IPVALET_METRICS_ADDR, which turned
-// metrics off, still does unless IPVALET_METRICS says otherwise.
+// are ignored with a warning; only IPVALET_METRICS turns metrics on.
 func TestRetiredListeners(t *testing.T) {
 	for _, tc := range []struct {
 		env     map[string]string
 		metrics bool
 		ignored int
 	}{
-		{map[string]string{"IPVALET_ADMIN_LISTEN_ADDR": ""}, true, 0},
-		{map[string]string{"IPVALET_ADMIN_LISTEN_ADDR": ":8081"}, true, 1},
-		{map[string]string{"IPVALET_METRICS_ADDR": ":9090"}, true, 1},
+		{map[string]string{"IPVALET_ADMIN_LISTEN_ADDR": ""}, false, 0},
+		{map[string]string{"IPVALET_ADMIN_LISTEN_ADDR": ":8081"}, false, 1},
+		{map[string]string{"IPVALET_METRICS_ADDR": ":9090"}, false, 1},
 		{map[string]string{"IPVALET_METRICS_ADDR": ""}, false, 1},
-		{map[string]string{"IPVALET_METRICS_ADDR": "", "IPVALET_METRICS": "true"}, true, 1},
-		{map[string]string{"IPVALET_ADMIN_LISTEN_ADDR": ":8081", "IPVALET_METRICS_ADDR": ":9090"}, true, 2},
+		{map[string]string{"IPVALET_METRICS_ADDR": ":9090", "IPVALET_METRICS": "true"}, true, 1},
+		{map[string]string{"IPVALET_ADMIN_LISTEN_ADDR": ":8081", "IPVALET_METRICS_ADDR": ":9090"}, false, 2},
 	} {
 		tc.env["IPVALET_DATABASE_URL"] = "x"
 		c, err := Load(env(tc.env), files(nil))

@@ -131,7 +131,7 @@ func (a *App) MetricsHandler() http.Handler {
 }
 
 // Handler serves everything on the one listener: the client, worker and
-// admin APIs, health, and /metrics unless IPVALET_METRICS is false. A
+// admin APIs, health, and /metrics when IPVALET_METRICS is true. A
 // reverse proxy decides who reaches /v1/admin/ and /metrics by path.
 func (a *App) Handler() http.Handler {
 	api := a.API.Handler()

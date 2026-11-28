@@ -90,7 +90,7 @@ Durations use Go syntax (`90s`, `15m`, `36h`) plus a `d` suffix for whole days (
 | `IPVALET_DATABASE_URL` *(secret)* | required | Postgres connection string |
 | `IPVALET_DB_MAX_CONNS` | `10` | Pool size (one more connection is held for `LISTEN`) |
 | `IPVALET_LISTEN_ADDR` | `:8080` | Listen address for everything (client, worker and admin APIs, health, metrics), plain HTTP |
-| `IPVALET_METRICS` | `true` | Serve `/metrics` |
+| `IPVALET_METRICS` | `false` | Serve `/metrics` |
 | `IPVALET_ADMIN_KEY` *(secret)* | unset | An admin key accepted in addition to database keys |
 | `IPVALET_ADMIN_KEY_HASH` | unset | Alternative to `IPVALET_ADMIN_KEY`: `<keyid>:<hex sha256 of secret>`, as printed by `hash-key`. Setting both is an error. |
 | `IPVALET_DEFAULT_TTL` | `30d` | Max TTL of the TTL rule seeded into each new realm |
@@ -795,7 +795,7 @@ Codes may be added in later versions; a code's meaning never changes. The full c
 
 Expiry itself needs no job: desired state and applied state both compare `expires_at` with the database clock when read.
 
-**Listener.** One listener (`IPVALET_LISTEN_ADDR`) serves everything: the client and worker APIs, the admin API under `/v1/admin/`, health, and `/metrics` unless `IPVALET_METRICS` is `false`. A reverse proxy limits who reaches `/v1/admin/` and `/metrics` by path. `IPVALET_ADMIN_LISTEN_ADDR` and `IPVALET_METRICS_ADDR`, from when they had listeners of their own, are ignored with a warning; an empty `IPVALET_METRICS_ADDR` still turns metrics off unless `IPVALET_METRICS` is set.
+**Listener.** One listener (`IPVALET_LISTEN_ADDR`) serves everything: the client and worker APIs, the admin API under `/v1/admin/`, health, and `/metrics` when `IPVALET_METRICS` is `true`. A reverse proxy limits who reaches `/v1/admin/` and `/metrics` by path. `IPVALET_ADMIN_LISTEN_ADDR` and `IPVALET_METRICS_ADDR`, from when they had listeners of their own, are ignored with a warning.
 
 **HTTP server.** `ReadHeaderTimeout` 10 s, `ReadTimeout` 30 s, `WriteTimeout` 30 s (lifted per request for SSE routes), `IdleTimeout` 120 s. Reject bodies whose `Content-Length` exceeds the limit up front, and cap the rest with `http.MaxBytesReader`.
 
@@ -848,7 +848,7 @@ Each item is at least one automated test against a real Postgres. Unit tests for
 - [x] Responses carrying a new key are `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`.
 - [x] Unknown keys and wrong secrets are refused without the database (401 even with the database gone); a key created on one instance is accepted by another within moments.
 - [x] The throttle forgets the network that failed longest ago once it tracks its maximum.
-- [x] One listener serves the client, worker and admin routes, health and `/metrics`; `IPVALET_METRICS=false` removes `/metrics`.
+- [x] One listener serves the client, worker and admin routes and health, and `/metrics` only with `IPVALET_METRICS=true`.
 - [x] A database that does not exist is created at startup, then migrated.
 - [x] An admin adds entries in any realm through the same routing and rules as a client; they belong to no client, and the audit log names the admin key and the person.
 - [x] Audit rows record the caller's address.
@@ -938,5 +938,5 @@ The design doc did not settle these; this spec picked a value so the server coul
 | Acting for a person | An admin key may name the person it acts for in `IPValet-On-Behalf-Of`; audit rows record it | A dashboard holds one admin key for everyone who signs in; the audit log still says who made each change |
 | Event streams per key | 4 per instance; keys re-checked every heartbeat | One key cannot multiply the work every change causes, and revocation reaches open streams |
 | Client event stream | Baseline of entries live or ended in the last 24 h; recheck every 30 s | Catches expiries without a notification |
-| Metrics | `/metrics` on the same port, on by default | One port to run; the proxy limits who scrapes it, or `IPVALET_METRICS=false` turns it off |
+| Metrics | `/metrics` on the same port, off by default | One port to run. Metrics need no key and name realms and workers, so they are served only when asked for, and the proxy limits who scrapes them |
 | Status reports | Not audited; logged at debug level | They arrive constantly and change no configuration |

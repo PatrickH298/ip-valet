@@ -291,7 +291,7 @@ All paths are under `/v1`, and the OpenAPI file in `spec/` is the contract other
 | Admin | `/v1/admin/realms/{realm}/rules/{ip,prefix,ttl,cap}` | Rule lists, including reordering |
 | Admin | `POST /v1/admin/submissions`, `GET /v1/admin/entries`, `DELETE /v1/admin/entries/{id}` | Add entries in any realm (same checks as a client submission); list and delete any entry |
 | Admin | `GET /v1/admin/workers/{id}/health`, `GET /v1/admin/health`, `GET /v1/admin/audit` | Worker health and errors; audit log |
-| None | `GET /healthz`, `GET /readyz`, `GET /metrics` | Liveness, readiness (database reachable; the image's healthcheck), Prometheus metrics (can be turned off) |
+| None | `GET /healthz`, `GET /readyz`, `GET /metrics` | Liveness, readiness (database reachable; the image's healthcheck), Prometheus metrics (off by default) |
 
 A client sees, replaces and deletes everything in its realms, including entries another client submitted into a shared realm. Admin changes that affect existing entries return their impact and need `confirm=true` (see Matching and rules).
 
@@ -324,7 +324,7 @@ The API server is written in Go: `net/http` (method-and-path routing, SSE), `net
 | Health | `/healthz` reports the process is up; `/readyz` that the database is reachable (checked at most once a second) and the `LISTEN` connection is up. |
 | Deployment | `deploy/compose.example.yaml`: Postgres, the API, the dashboard, the UniFi worker and sso-web on one network, configured by environment variables (secrets optional), the API and dashboard with a read-only filesystem, no capabilities and `no-new-privileges`. The API creates its database on first start. Every image has a healthcheck (each program checks itself, as the images have no shell), and the other services start once the API is ready. |
 | Dependencies | Weekly update pull requests (Dependabot for now, Renovate later); govulncheck in every CI run, including the weekly one. |
-| Metrics | Prometheus, at `/metrics` on the API's port (the reverse proxy limits who reaches it): submissions by result code, per-worker `last_seen_at`, per-worker revision lag (current revision minus `applied_revision`), connected workers. External monitoring alerts when a worker falls behind or goes quiet. |
+| Metrics | Prometheus, at `/metrics` on the API's port, off by default (`IPVALET_METRICS=true`; the reverse proxy limits who reaches it): submissions by result code, per-worker `last_seen_at`, per-worker revision lag (current revision minus `applied_revision`), connected workers. External monitoring alerts when a worker falls behind or goes quiet. |
 | Configuration | Environment variables only, with built-in defaults (for example `IPVALET_DEFAULT_TTL=30d`); secrets also accept `_FILE` variants, so Docker secrets work but are never required. |
 | Existing data | Start empty; no import from `unifi-ip-valet`. |
 
