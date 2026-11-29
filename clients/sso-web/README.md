@@ -238,7 +238,7 @@ sso-web its own certificate. `IPVALET_SSO_API_URL` must then be `https://`.
 | --- | --- |
 | `IPVALET_SSO_API_CLIENT_CERT` (or `_FILE`) | the client certificate (PEM) |
 | `IPVALET_SSO_API_CLIENT_KEY` (or `_FILE`) | its private key (PEM) |
-| `IPVALET_SSO_API_CA` (or `_FILE`) | the CAs that sign the ingress's certificate, when the system's do not |
+| `IPVALET_SSO_API_CA` (or `_FILE`) | the CAs that sign the ingress's own (server) certificate, when the system's do not; they replace the system's. Leave unset for a public certificate; not the CA of the client certificate |
 
 - **Renewals:** certificates read from files are reloaded when the files
   change.

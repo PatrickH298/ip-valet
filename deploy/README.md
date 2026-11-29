@@ -324,13 +324,16 @@ its API URL at the ingress over `https://`.
 
 | Component | Settings | Paths it uses |
 | --- | --- | --- |
-| Dashboard | `IPVALET_DASHBOARD_API_CLIENT_CERT`, `_CLIENT_KEY` and, for a private CA, `_CA` | `/v1/admin/` |
+| Dashboard | `IPVALET_DASHBOARD_API_CLIENT_CERT`, `_CLIENT_KEY` and, only for an ingress certificate from a private CA, `_CA` | `/v1/admin/` |
 | UniFi worker | `IPVALET_UNIFI_API_CLIENT_CERT`, `_CLIENT_KEY`, `_CA` | `/v1/worker/` |
 | sso-web | `IPVALET_SSO_API_CLIENT_CERT`, `_CLIENT_KEY`, `_CA` | `/v1/entries`, `/v1/submissions` |
 
 **The values.** Each is PEM, set inline or as a file (`_FILE`). The CA
-setting holds the CAs that sign the ingress's own certificate, used instead
-of the system's.
+setting holds the CAs that sign the ingress's own (server) certificate, used
+instead of the system's: leave it unset when that certificate is public
+(Let's Encrypt, for example). It is not the CA that signs the components'
+client certificates, which belongs on the ingress alone; putting that one
+here makes every call fail with "certificate signed by unknown authority".
 
 **Renewals.** A certificate and key read from files are reloaded when the
 files change, so short-lived certificates renew without a restart.

@@ -80,7 +80,7 @@ names the variable.
 | `IPVALET_DASHBOARD_API_TIMEOUT` | `10s` | Timeout for each API call |
 | `IPVALET_DASHBOARD_API_CLIENT_CERT` *(or `_FILE`)* | none | Client certificate (PEM, with any intermediates) to present to an ingress in front of the API that requires one (mutual TLS). Needs an `https://` API URL. Read from a file, it is reloaded when the file changes |
 | `IPVALET_DASHBOARD_API_CLIENT_KEY` *(secret)* | none | The client certificate's private key (PEM); set with the certificate |
-| `IPVALET_DASHBOARD_API_CA` *(or `_FILE`)* | the system's | CA certificates (PEM) that sign the API's (or its ingress')'s server certificate, used instead of the system's |
+| `IPVALET_DASHBOARD_API_CA` *(or `_FILE`)* | the system's | CA certificates (PEM) that sign the API's (or its ingress')'s server certificate, used instead of the system's. Leave unset for a public certificate; not the CA of the client certificate |
 | `IPVALET_DASHBOARD_TIMEZONE` | `UTC` | IANA time zone for displayed times |
 | `IPVALET_DASHBOARD_SHUTDOWN_TIMEOUT` | `15s` | Grace period for in-flight requests on shutdown |
 | `IPVALET_DASHBOARD_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
