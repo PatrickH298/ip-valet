@@ -150,14 +150,19 @@ services:
       # IPVALET_DASHBOARD_API_TIMEOUT: 10s
       # Mutual TLS to the API, for an ingress in front of it that requires
       # a client certificate (the API URL must then be https://): this
-      # dashboard's certificate and key, and the CA certificates that sign the
-      # ingress's own certificate when the system's do not (a CA may also be
-      # set alone). PEM, inline or as files. Files are reloaded when they
-      # change, so certificates renew without a restart; mount the directory
-      # that holds them (see volumes below), not the files themselves.
+      # dashboard's certificate and key. PEM, inline or as files. Files are
+      # reloaded when they change, so certificates renew without a restart;
+      # mount the directory that holds them (see volumes below), not the
+      # files themselves.
       # IPVALET_DASHBOARD_API_CLIENT_CERT_FILE: /certs/client.crt
       # (secret) The certificate's private key.
       # IPVALET_DASHBOARD_API_CLIENT_KEY_FILE: /certs/client.key
+      # Usually left unset. The CAs that sign the ingress's own (server)
+      # certificate, only when that certificate comes from a private CA.
+      # It is NOT the CA that signed the client certificate above: that one
+      # belongs on the ingress. Setting it replaces the system's CAs, so
+      # with a public certificate (Let's Encrypt, for example) every call
+      # fails with "certificate signed by unknown authority".
       # IPVALET_DASHBOARD_API_CA_FILE: /certs/ca.crt
       # Writable directory that holds the dashboard's login (login.json).
       # IPVALET_DASHBOARD_DATA_DIR: /data
@@ -259,14 +264,19 @@ services:
       # IPVALET_UNIFI_TIMEOUT: 15s
       # Mutual TLS to the API, for an ingress in front of it that requires
       # a client certificate (the API URL must then be https://): this
-      # worker's certificate and key, and the CA certificates that sign the
-      # ingress's own certificate when the system's do not (a CA may also be
-      # set alone). PEM, inline or as files. Files are reloaded when they
-      # change, so certificates renew without a restart; mount the directory
-      # that holds them (see volumes below), not the files themselves.
+      # worker's certificate and key. PEM, inline or as files. Files are
+      # reloaded when they change, so certificates renew without a restart;
+      # mount the directory that holds them (see volumes below), not the
+      # files themselves.
       # IPVALET_UNIFI_API_CLIENT_CERT_FILE: /certs/client.crt
       # (secret) The certificate's private key.
       # IPVALET_UNIFI_API_CLIENT_KEY_FILE: /certs/client.key
+      # Usually left unset. The CAs that sign the ingress's own (server)
+      # certificate, only when that certificate comes from a private CA.
+      # It is NOT the CA that signed the client certificate above: that one
+      # belongs on the ingress. Setting it replaces the system's CAs, so
+      # with a public certificate (Let's Encrypt, for example) every call
+      # fails with "certificate signed by unknown authority".
       # IPVALET_UNIFI_API_CA_FILE: /certs/ca.crt
       # Writable directory for the cached desired state, so entries still expire
       # on time while the API is down, across restarts too. Empty keeps it in memory.
@@ -427,14 +437,19 @@ services:
       # IPVALET_SSO_API_TIMEOUT: 10s
       # Mutual TLS to the API, for an ingress in front of it that requires
       # a client certificate (the API URL must then be https://): this
-      # site's certificate and key, and the CA certificates that sign the
-      # ingress's own certificate when the system's do not (a CA may also be
-      # set alone). PEM, inline or as files. Files are reloaded when they
-      # change, so certificates renew without a restart; mount the directory
-      # that holds them (see volumes below), not the files themselves.
+      # site's certificate and key. PEM, inline or as files. Files are
+      # reloaded when they change, so certificates renew without a restart;
+      # mount the directory that holds them (see volumes below), not the
+      # files themselves.
       # IPVALET_SSO_API_CLIENT_CERT_FILE: /certs/client.crt
       # (secret) The certificate's private key.
       # IPVALET_SSO_API_CLIENT_KEY_FILE: /certs/client.key
+      # Usually left unset. The CAs that sign the ingress's own (server)
+      # certificate, only when that certificate comes from a private CA.
+      # It is NOT the CA that signed the client certificate above: that one
+      # belongs on the ingress. Setting it replaces the system's CAs, so
+      # with a public certificate (Let's Encrypt, for example) every call
+      # fails with "certificate signed by unknown authority".
       # IPVALET_SSO_API_CA_FILE: /certs/ca.crt
       # IANA time zone for the times pages show.
       # IPVALET_SSO_TIMEZONE: UTC
