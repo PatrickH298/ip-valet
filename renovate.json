@@ -1,0 +1,70 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Renovate replaces Dependabot. Once a week, on Monday morning (UTC), it proposes what it found, grouped: the Go modules of every component in one pull request, the Go toolchain in one, the images' base images in one, CI's tooling in one. Each waits for a review: main requires an approving one, which Renovate cannot give. Major updates wait for approval on the dependency dashboard first. Updates wait 3 days after their release; an image from a registry that gives no release date (any but Docker Hub) is proposed at once rather than held back for good.",
+  "extends": [
+    "config:best-practices"
+  ],
+  "dependencyDashboard": {
+    "enabled": true
+  },
+  "labels": ["dependencies"],
+  "schedule": ["* 0-5 * * 1"],
+  "minimumReleaseAge": "3 days",
+  "minimumReleaseAgeBehaviour": "timestamp-optional",
+  "internalChecksFilter": "strict",
+  "rebaseWhen": "behind-base-branch",
+  "postUpdateOptions": ["gomodTidy"],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Versions annotated with a '# renovate:' comment, such as the Go tools CI runs with go run",
+      "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/"],
+      "matchStrings": [
+        "#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+)\\s+depName=(?<depName>\\S+)\\s*\\n\\s*[A-Za-z0-9_]+:\\s*\"?(?<currentValue>[^\"\\s]+)\"?"
+      ]
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Major updates are only proposed once approved on the dependency dashboard",
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Every component's Go modules in one pull request, as Dependabot's go-modules group did",
+      "matchManagers": ["gomod"],
+      "groupName": "Go modules"
+    },
+    {
+      "description": "The images' base images in one pull request",
+      "matchManagers": ["dockerfile"],
+      "groupName": "base images"
+    },
+    {
+      "description": "The Go toolchain moves as one: the go line of each go.mod (which CI's setup-go reads) and the golang image the Dockerfiles build with",
+      "matchDepNames": ["go", "golang"],
+      "groupName": "Go toolchain"
+    },
+    {
+      "description": "CI-only tooling in one pull request: the pinned actions, the runner, CI's Postgres and the Go tools CI runs",
+      "matchFileNames": [".github/workflows/**"],
+      "groupName": "CI tooling"
+    },
+    {
+      "description": "The example and CI run Postgres 16; a major upgrade needs a dump and restore, never a plain image bump",
+      "matchPackageNames": ["postgres", "docker.io/library/postgres"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
+      "description": "ip-valet's own images in the Compose example: every merge to main publishes new ones, so Renovate would propose a new digest after every merge, its own included. The deployments pin them",
+      "matchPackageNames": ["ghcr.io/patrickh298/ip-valet-*"],
+      "enabled": false
+    },
+    {
+      "description": "The Compose example names images by tag only, for readers to copy and pin themselves",
+      "matchFileNames": ["deploy/**"],
+      "pinDigests": false
+    }
+  ]
+}

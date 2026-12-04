@@ -131,7 +131,8 @@ ip-valet/
 ├── spec/openapi.yaml    the HTTP contract
 ├── docs/                design notes and the API server spec
 ├── deploy/              Compose example and deployment guide
-└── .github/             CI and Dependabot
+├── .github/             CI
+└── renovate.json        dependency updates (Renovate)
 ```
 
 Each component is its own Go module, with its own image and its own version.
