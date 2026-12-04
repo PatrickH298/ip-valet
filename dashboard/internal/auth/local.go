@@ -19,10 +19,9 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-// Provider is a way of signing in. Every provider yields the same Identity,
-// so pages never depend on how someone signed in. External sign-in (OpenID
-// Connect) fits the same shape: Routes adds its login and callback, Identify
-// reads the session it creates, and Challenge redirects to its login.
+// Provider is a way of signing in: the local login (Local) or OpenID Connect
+// (OIDC). Every provider yields the same Identity, so pages never depend on
+// how someone signed in.
 type Provider interface {
 	// Identify returns the person signed in on r, or nil.
 	Identify(r *http.Request) *Identity
@@ -42,6 +41,13 @@ type LoginView struct {
 	Error      string
 	RetryAfter int  // seconds, when the network is throttled
 	Default    bool // the default login is still in use
+
+	// With OpenID Connect, a button that starts sign-in replaces the form.
+	OIDC       bool
+	Provider   string // the provider's host, named on the button
+	StartURL   string // where the button leads
+	Notice     string // a neutral message, such as after signing out
+	SignOutURL string // the provider's sign-out page, offered to someone refused
 }
 
 // LoginRenderer writes the sign-in page.
@@ -75,16 +81,6 @@ func (l *Local) init() {
 		l.key = randomBytes(32)
 		l.cache = map[[32]byte]time.Time{}
 	})
-}
-
-// sessionCookie returns the session cookie r carries, of either name.
-func sessionCookie(r *http.Request) *http.Cookie {
-	for _, name := range []string{secureSessionCookie, plainSessionCookie} {
-		if c, err := r.Cookie(name); err == nil && c.Value != "" {
-			return c
-		}
-	}
-	return nil
 }
 
 // check reports whether name and password are the login's. It always costs
@@ -231,30 +227,16 @@ func (l *Local) login(w http.ResponseWriter, r *http.Request) {
 		l.Render(w, r, http.StatusUnauthorized, v)
 		return
 	}
-	// A new id at every sign-in, so a cookie planted beforehand is worthless.
-	if old := sessionCookie(r); old != nil {
-		l.Sessions.Delete(old.Value)
-	}
-	l.startSession(w, r, name)
+	l.startSession(w, r, name) // a new id at every sign-in
 	l.Log.Info("signed in", "user", name, "client_ip", ip.String())
 	http.Redirect(w, r, v.Next, http.StatusSeeOther)
 }
 
 func (l *Local) startSession(w http.ResponseWriter, r *http.Request, name string) {
-	secure := l.Cookies.Secure(r)
-	http.SetCookie(w, &http.Cookie{Name: sessionCookieName(secure), Value: l.Sessions.Create(name), Path: "/",
-		HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode})
+	startSession(w, r, l.Sessions, l.Cookies, name)
 }
 
-// clearCookie removes the session cookie, under either name.
-func (l *Local) clearCookie(w http.ResponseWriter, r *http.Request) {
-	for _, c := range r.Cookies() {
-		if c.Name == secureSessionCookie || c.Name == plainSessionCookie {
-			http.SetCookie(w, &http.Cookie{Name: c.Name, Value: "", Path: "/", MaxAge: -1, HttpOnly: true,
-				Secure: c.Name == secureSessionCookie, SameSite: http.SameSiteLaxMode})
-		}
-	}
-}
+func (l *Local) clearCookie(w http.ResponseWriter, r *http.Request) { clearSessionCookie(w, r) }
 
 func (l *Local) logout(w http.ResponseWriter, r *http.Request) {
 	if c := sessionCookie(r); c != nil {

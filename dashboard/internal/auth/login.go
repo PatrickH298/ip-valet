@@ -1,9 +1,9 @@
-// Package auth signs people in to the dashboard. Without external sign-in
-// there is one local login: a user name, a bcrypt password hash and the
-// sign-in method (a form with a session cookie, or HTTP basic auth). It is
-// kept in a small file in the dashboard's data directory and changed from
-// the dashboard's Account page. Until it is first changed, the login is the
-// default: form sign-in as admin with password admin.
+// Package auth signs people in to the dashboard, either with OpenID Connect
+// (see OIDC) or with the one local login: a user name, a bcrypt password
+// hash and the sign-in method (a form with a session cookie, or HTTP basic
+// auth). The local login is kept in a small file in the dashboard's data
+// directory and changed from the dashboard's Account page. Until it is first
+// changed, it is the default: form sign-in as admin with password admin.
 package auth
 
 import (

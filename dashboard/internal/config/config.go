@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -27,6 +28,9 @@ type Config struct {
 	APITLS     tlsclient.Config // client certificate and CA for the API connection (mutual TLS)
 	APITimeout time.Duration
 
+	PublicURL *url.URL        // where browsers reach the dashboard, without a trailing slash; required with OIDC
+	OIDC      auth.OIDCConfig // sign-in with OpenID Connect, instead of the local login, when its issuer is set
+
 	DataDir     string          // holds the local login
 	Cookies     auth.CookieMode // IPVALET_DASHBOARD_SECURE_COOKIES
 	SessionIdle time.Duration
@@ -38,6 +42,8 @@ type Config struct {
 	Location        *time.Location
 	ShutdownTimeout time.Duration
 	LogLevel        slog.Level
+
+	Warnings []string // settings that have no effect, logged at start
 }
 
 // Getenv looks up an environment variable; os.LookupEnv in production.
@@ -54,9 +60,10 @@ func FromEnvironment() (Config, error) {
 var keyPattern = regexp.MustCompile(`^ipv_[a-z2-7]{16}_[a-z2-7]{52}$`)
 
 type loader struct {
-	get  Getenv
-	read ReadFile
-	errs []error
+	get      Getenv
+	read     ReadFile
+	errs     []error
+	warnings []string
 }
 
 func (l *loader) fail(name, format string, args ...any) {
@@ -175,6 +182,10 @@ func Load(getenv Getenv, read ReadFile) (Config, error) {
 	default:
 		l.fail("IPVALET_DASHBOARD_SECURE_COOKIES", "must be auto, true or false")
 	}
+	if raw := strings.TrimSpace(l.raw("IPVALET_DASHBOARD_PUBLIC_URL", "")); raw != "" {
+		c.PublicURL = l.httpURL("IPVALET_DASHBOARD_PUBLIC_URL", raw, false)
+	}
+	l.loadOIDC(&c)
 	c.SessionIdle = l.positiveDuration("IPVALET_DASHBOARD_SESSION_IDLE", "30m")
 	c.SessionMax = l.positiveDuration("IPVALET_DASHBOARD_SESSION_MAX", "12h")
 	if c.SessionIdle > c.SessionMax && c.SessionMax > 0 {
@@ -210,7 +221,112 @@ func Load(getenv Getenv, read ReadFile) (Config, error) {
 	if len(l.errs) > 0 {
 		return Config{}, errors.Join(l.errs...)
 	}
+	c.Warnings = l.warnings
 	return c, nil
+}
+
+// oidcSettings are the OpenID Connect settings other than the issuer.
+var oidcSettings = []string{
+	"IPVALET_DASHBOARD_OIDC_CLIENT_ID", "IPVALET_DASHBOARD_OIDC_CLIENT_SECRET", "IPVALET_DASHBOARD_OIDC_CLIENT_SECRET_FILE",
+	"IPVALET_DASHBOARD_OIDC_SCOPES", "IPVALET_DASHBOARD_OIDC_USERNAME_CLAIM", "IPVALET_DASHBOARD_OIDC_GROUPS_CLAIM",
+	"IPVALET_DASHBOARD_OIDC_ALLOWED_USERS", "IPVALET_DASHBOARD_OIDC_ALLOWED_GROUPS", "IPVALET_DASHBOARD_OIDC_LOGOUT_URL",
+}
+
+// loadOIDC reads the OpenID Connect settings. The issuer turns sign-in with
+// OpenID Connect on; without it, the other settings are ignored with a
+// warning, so that unsetting the issuer alone brings back the local login.
+func (l *loader) loadOIDC(c *Config) {
+	o := &c.OIDC
+	issuer := strings.TrimSpace(l.raw("IPVALET_DASHBOARD_OIDC_ISSUER", ""))
+	if issuer == "" {
+		var set []string
+		for _, name := range oidcSettings {
+			if v, ok := l.get(name); ok && strings.TrimSpace(v) != "" {
+				set = append(set, name)
+			}
+		}
+		if len(set) > 0 {
+			l.warnings = append(l.warnings, strings.Join(set, ", ")+" ignored: IPVALET_DASHBOARD_OIDC_ISSUER is not set, "+
+				"so the dashboard uses its own login")
+		}
+		return
+	}
+	if l.httpURL("IPVALET_DASHBOARD_OIDC_ISSUER", issuer, true) != nil {
+		// The issuer must match the provider's exactly, trailing slash included.
+		o.Issuer = issuer
+	}
+	if strings.TrimSpace(l.raw("IPVALET_DASHBOARD_PUBLIC_URL", "")) == "" { // (an invalid one is reported already)
+		l.fail("IPVALET_DASHBOARD_PUBLIC_URL", "required with OpenID Connect: where people open the dashboard, for example "+
+			"https://ipvalet.example.com (the provider sends them back to it at %s)", auth.CallbackPath)
+	}
+	o.ClientID = strings.TrimSpace(l.raw("IPVALET_DASHBOARD_OIDC_CLIENT_ID", ""))
+	if o.ClientID == "" {
+		l.fail("IPVALET_DASHBOARD_OIDC_CLIENT_ID", "required with OpenID Connect (the client id registered at the provider)")
+	}
+	o.ClientSecret, _ = l.secret("IPVALET_DASHBOARD_OIDC_CLIENT_SECRET")
+	o.ClientSecret = strings.TrimSpace(o.ClientSecret)
+	o.Scopes = strings.Fields(strings.ReplaceAll(l.raw("IPVALET_DASHBOARD_OIDC_SCOPES", "openid profile email"), ",", " "))
+	if !slices.Contains(o.Scopes, "openid") {
+		l.fail("IPVALET_DASHBOARD_OIDC_SCOPES", "must include openid")
+	}
+	o.UsernameClaim = strings.TrimSpace(l.raw("IPVALET_DASHBOARD_OIDC_USERNAME_CLAIM", "preferred_username"))
+	if o.UsernameClaim == "" {
+		l.fail("IPVALET_DASHBOARD_OIDC_USERNAME_CLAIM", "must not be empty")
+	}
+	o.GroupsClaim = strings.TrimSpace(l.raw("IPVALET_DASHBOARD_OIDC_GROUPS_CLAIM", "groups"))
+	if o.GroupsClaim == "" {
+		l.fail("IPVALET_DASHBOARD_OIDC_GROUPS_CLAIM", "must not be empty")
+	}
+	o.AllowedUsers = list(l.raw("IPVALET_DASHBOARD_OIDC_ALLOWED_USERS", ""))
+	for _, u := range o.AllowedUsers {
+		if err := auth.ValidName(u); err != nil {
+			l.fail("IPVALET_DASHBOARD_OIDC_ALLOWED_USERS", "%q: a user name %v", u, err)
+		}
+	}
+	o.AllowedGroups = list(l.raw("IPVALET_DASHBOARD_OIDC_ALLOWED_GROUPS", ""))
+	if len(o.AllowedUsers) == 0 && len(o.AllowedGroups) == 0 {
+		l.fail("IPVALET_DASHBOARD_OIDC_ALLOWED_GROUPS", "set it, IPVALET_DASHBOARD_OIDC_ALLOWED_USERS or both: "+
+			"only the groups and users they name may sign in")
+	}
+	if raw := strings.TrimSpace(l.raw("IPVALET_DASHBOARD_OIDC_LOGOUT_URL", "")); raw != "" {
+		if l.httpURL("IPVALET_DASHBOARD_OIDC_LOGOUT_URL", raw, true) != nil {
+			// As written: authentik's end-session URL needs its trailing slash.
+			o.LogoutURL, _ = url.Parse(raw)
+		}
+	}
+}
+
+// list splits a comma-separated setting, trimming spaces around each item
+// and dropping empty ones. Items may contain spaces ("Network Admins").
+func list(s string) []string {
+	var out []string
+	for _, f := range strings.Split(s, ",") {
+		if f = strings.TrimSpace(f); f != "" && !slices.Contains(out, f) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// httpURL parses an absolute http or https URL without credentials, query
+// or fragment, and without a trailing slash.
+func (l *loader) httpURL(name, raw string, pathAllowed bool) *url.URL {
+	u, err := url.Parse(strings.TrimSuffix(strings.TrimSpace(raw), "/"))
+	switch {
+	case err != nil:
+		l.fail(name, "%v", err)
+	case u.Scheme != "http" && u.Scheme != "https":
+		l.fail(name, "must be an http or https URL")
+	case u.Host == "":
+		l.fail(name, "must name a host")
+	case u.User != nil || u.RawQuery != "" || u.Fragment != "":
+		l.fail(name, "must not carry credentials, a query or a fragment")
+	case !pathAllowed && u.Path != "":
+		l.fail(name, "must not have a path (the dashboard is served from /)")
+	default:
+		return u
+	}
+	return nil
 }
 
 // DataDir is the data directory, IPVALET_DASHBOARD_DATA_DIR (default /data).

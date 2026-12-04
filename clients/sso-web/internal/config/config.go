@@ -300,7 +300,10 @@ func Load(getenv Getenv, read ReadFile, environ Environ) (Config, error) {
 		c.TrustedProxies, c.TrustAll = tp, all
 	}
 	if raw := strings.TrimSpace(l.raw("IPVALET_SSO_LOGOUT_URL", "")); raw != "" {
-		c.LogoutURL = l.httpURL("IPVALET_SSO_LOGOUT_URL", raw, true)
+		if l.httpURL("IPVALET_SSO_LOGOUT_URL", raw, true) != nil {
+			// As written: authentik's end-session URL needs its trailing slash.
+			c.LogoutURL, _ = url.Parse(raw)
+		}
 	}
 
 	loc, err := time.LoadLocation(l.raw("IPVALET_SSO_TIMEZONE", "UTC"))

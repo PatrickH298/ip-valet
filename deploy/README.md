@@ -65,7 +65,10 @@ addresses: see [Exposing the API](#exposing-the-api).
 5. **Sign in to the dashboard** at port 8090 with user name **`admin`** and
    password **`admin`**. The Account page opens; choose a new password there
    (the dashboard cannot be used until you do). The login is kept in the
-   `dashboard-data` volume.
+   `dashboard-data` volume. To sign in with an identity provider such as
+   authentik instead, see the dashboard's
+   [OpenID Connect settings](../dashboard/README.md#signing-in-with-openid-connect)
+   and [authentik guide](../dashboard/docs/authentik.md).
 
 6. **Set up the UniFi worker** (skip this if you do not use UniFi):
    1. In the dashboard, create a realm and a client for your users, then under
@@ -151,8 +154,9 @@ named.
 ## Using secrets instead of environment variables
 
 Any setting marked *secret* in the example (the database URL, the admin key,
-the dashboard's API key, the UniFi worker's two keys, sso-web's key and OpenID
-Connect client secret, and the Postgres password)
+the dashboard's API key and OpenID Connect client secret, the UniFi worker's
+two keys, sso-web's key and OpenID Connect client secret, and the Postgres
+password)
 can be read from a file by adding `_FILE` to its name. With Docker secrets:
 
 1. Write each value to a file under `secrets/`:
@@ -428,6 +432,12 @@ such as a Kubernetes HTTP probe on `/healthz`, or leave the probe to run
   ```bash
   docker compose exec dashboard ipvalet-dashboard reset-login && docker compose restart dashboard
   ```
+
+- **The identity provider is down** and the dashboard signs in with OpenID
+  Connect: comment out `IPVALET_DASHBOARD_OIDC_ISSUER` and run
+  `docker compose up -d dashboard`. The dashboard's own login is back (the
+  other OpenID Connect settings are ignored with a warning); put the issuer
+  back the same way when the provider returns.
 
 - **Admin keys** can carry an expiry (`--expires`, or `expires_at` in the API).
   The dashboard's overview, and `GET /v1/admin/health`, list active keys

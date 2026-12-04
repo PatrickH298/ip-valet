@@ -238,7 +238,12 @@ func newDash(t *testing.T, mod func(*config.Config)) *dash {
 		t.Skip(env.skip)
 	}
 	key := admin(t, 201, "POST", "/v1/admin/keys", map[string]any{"kind": "admin", "name": "dashboard " + t.Name()})
+	// The server starts first, so that its address can be the public URL.
+	var handler http.Handler
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler.ServeHTTP(w, r) }))
+	t.Cleanup(srv.Close)
 	cfg := testConfig(t, key["key"].(string))
+	cfg.PublicURL, _ = url.Parse(srv.URL)
 	if mod != nil {
 		mod(&cfg)
 	}
@@ -246,8 +251,7 @@ func newDash(t *testing.T, mod func(*config.Config)) *dash {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(d.Handler)
-	t.Cleanup(srv.Close)
+	handler = d.Handler
 	jar, _ := cookiejar.New(nil)
 	return &dash{t: t, URL: srv.URL, c: &http.Client{Jar: jar, Timeout: 30 * time.Second}, Key: key["key"].(string),
 		KeyID: key["id"].(string)}

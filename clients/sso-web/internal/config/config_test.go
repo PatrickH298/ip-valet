@@ -108,6 +108,21 @@ func TestMessage(t *testing.T) {
 	}
 }
 
+// The logout URL is kept as written: authentik's end-session URL answers
+// 404 without its trailing slash.
+func TestLogoutURL(t *testing.T) {
+	env := base()
+	env["IPVALET_SSO_LOGOUT_URL"] = " https://auth.example.com/application/o/ip-valet/end-session/ "
+	c, err := load(t, env, nil)
+	if err != nil || c.LogoutURL.String() != "https://auth.example.com/application/o/ip-valet/end-session/" {
+		t.Fatalf("%v %v", c.LogoutURL, err)
+	}
+	env["IPVALET_SSO_LOGOUT_URL"] = "/end-session/"
+	if _, err := load(t, env, nil); err == nil || !strings.Contains(err.Error(), "IPVALET_SSO_LOGOUT_URL") {
+		t.Fatal(err)
+	}
+}
+
 func TestErrors(t *testing.T) {
 	cases := []struct {
 		set  map[string]string

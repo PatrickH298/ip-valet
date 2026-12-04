@@ -75,3 +75,35 @@ func sessionCookieName(secure bool) string {
 	}
 	return plainSessionCookie
 }
+
+// sessionCookie returns the session cookie r carries, of either name.
+func sessionCookie(r *http.Request) *http.Cookie {
+	for _, name := range []string{secureSessionCookie, plainSessionCookie} {
+		if c, err := r.Cookie(name); err == nil && c.Value != "" {
+			return c
+		}
+	}
+	return nil
+}
+
+// startSession starts a session for name and sets its cookie. Any session
+// the request already carried is ended first, so a new id is issued at
+// every sign-in and a cookie planted beforehand is worthless.
+func startSession(w http.ResponseWriter, r *http.Request, sessions *Sessions, mode CookieMode, name string) {
+	if old := sessionCookie(r); old != nil {
+		sessions.Delete(old.Value)
+	}
+	secure := mode.Secure(r)
+	http.SetCookie(w, &http.Cookie{Name: sessionCookieName(secure), Value: sessions.Create(name), Path: "/",
+		HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode})
+}
+
+// clearSessionCookie removes the session cookie, under either name.
+func clearSessionCookie(w http.ResponseWriter, r *http.Request) {
+	for _, c := range r.Cookies() {
+		if c.Name == secureSessionCookie || c.Name == plainSessionCookie {
+			http.SetCookie(w, &http.Cookie{Name: c.Name, Value: "", Path: "/", MaxAge: -1, HttpOnly: true,
+				Secure: c.Name == secureSessionCookie, SameSite: http.SameSiteLaxMode})
+		}
+	}
+}
