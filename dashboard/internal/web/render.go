@@ -76,6 +76,7 @@ type view struct {
 	Title      string
 	Section    string // highlighted in the navigation
 	User       *auth.Identity
+	Account    bool // the local login, with its Account page
 	CanSignOut bool
 	Flash      *flash
 	Style      string
@@ -89,8 +90,8 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, page
 	if t == nil {
 		panic("no template " + page)
 	}
-	v := view{Title: title, Section: section, User: auth.IdentityFrom(r.Context()), CanSignOut: s.Auth.CanSignOut(),
-		Style: "/static/style.css?v=" + styleVersion, Version: s.Version, Data: data}
+	v := view{Title: title, Section: section, User: auth.IdentityFrom(r.Context()), Account: s.Local != nil,
+		CanSignOut: s.Auth.CanSignOut(), Style: "/static/style.css?v=" + styleVersion, Version: s.Version, Data: data}
 	if f := s.takeFlash(w, r); f != nil {
 		v.Flash = f
 	}
@@ -114,7 +115,7 @@ func (s *Server) errorPage(w http.ResponseWriter, r *http.Request, status int, h
 	s.render(w, r, status, "error", heading, "", errorView{Heading: heading, Message: message})
 }
 
-// LoginRenderer renders the sign-in page for the form provider.
+// LoginRenderer renders the sign-in page.
 func (s *Server) LoginRenderer() auth.LoginRenderer {
 	return func(w http.ResponseWriter, r *http.Request, status int, v auth.LoginView) {
 		s.render(w, r, status, "login", "Sign in", "", v)

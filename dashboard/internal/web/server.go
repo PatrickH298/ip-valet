@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"runtime/debug"
 	"strings"
 	"time"
@@ -31,6 +32,7 @@ type Options struct {
 	Cookies        auth.CookieMode // when the flash cookie is Secure
 	SelfKeyID      string          // the id of the dashboard's own admin key
 	Version        string
+	SignOutURL     *url.URL // an identity provider's sign-out page that Sign out leads to, if any
 }
 
 // Server serves the dashboard.
@@ -39,6 +41,7 @@ type Server struct {
 	pages    map[string]*template.Template
 	flashKey []byte
 	static   http.Handler
+	csp      string
 }
 
 // maxForm bounds a posted form.
@@ -55,6 +58,14 @@ func New(o Options) (*Server, error) {
 		return nil, err
 	}
 	s.static = staticHandler()
+	forms := "'self'"
+	if o.SignOutURL != nil {
+		// form-action also covers where a form's response redirects: the
+		// sign-out form leads to the provider's sign-out page.
+		forms += " " + o.SignOutURL.Scheme + "://" + o.SignOutURL.Host
+	}
+	s.csp = "default-src 'none'; style-src 'self'; img-src 'self'; form-action " + forms +
+		"; frame-ancestors 'none'; base-uri 'none'"
 	return s, nil
 }
 
@@ -135,8 +146,7 @@ func (s *Server) wrap(next http.Handler) http.Handler {
 		ctx := auth.WithHTTPS(auth.WithClientIP(r.Context(), ip), auth.RequestIsHTTPS(r, s.TrustedProxies))
 		r = r.WithContext(context.WithValue(ctx, infoKey{}, info))
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; img-src 'self'; "+
-			"form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+		h.Set("Content-Security-Policy", s.csp)
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("X-Frame-Options", "DENY")

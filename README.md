@@ -46,7 +46,7 @@ accept inbound connections, and only the API server touches the database.
 | Component | What it is | Image |
 | --- | --- | --- |
 | [API server](api/README.md) | Validates and stores entries, enforces each realm's rules, routes entries to workers and tracks what each has applied | `ghcr.io/patrickh298/ip-valet-api` |
-| [Admin dashboard](dashboard/README.md) | Web interface for the admin API: realms and rules, workers and subscriptions, clients and keys, entries, health and the audit log | `ghcr.io/patrickh298/ip-valet-dashboard` |
+| [Admin dashboard](dashboard/README.md) | Web interface for the admin API: realms and rules, workers and subscriptions, clients and keys, entries, health and the audit log. Its own login, or sign-in with OpenID Connect for allowed users and groups | `ghcr.io/patrickh298/ip-valet-dashboard` |
 | [SSO web client](clients/sso-web/README.md) | The registration site: sign-in with OpenID Connect or SAML, address detection for both families, registration and revocation | `ghcr.io/patrickh298/ip-valet-sso-web` |
 | [UniFi worker](workers/unifi/README.md) | Keeps UniFi traffic matching lists in line with the entries it is subscribed to | `ghcr.io/patrickh298/ip-valet-unifi` |
 | Postgres | The source of truth | `postgres:16` (or newer) |
@@ -104,7 +104,9 @@ Then set a database password in `compose.yaml` and carry on with
 [the steps in deploy/README.md](deploy/README.md#first-start).
 
 To connect sso-web to authentik, see
-[the authentik guide](clients/sso-web/docs/authentik.md).
+[sso-web's authentik guide](clients/sso-web/docs/authentik.md). To sign in to
+the dashboard with authentik, see
+[the dashboard's authentik guide](dashboard/docs/authentik.md).
 
 ## Documentation
 

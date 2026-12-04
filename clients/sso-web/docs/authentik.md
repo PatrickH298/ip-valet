@@ -95,7 +95,8 @@ In the `sso-web` service of `compose.yaml`:
       IPVALET_SSO_RULE_USERS: group=users realm=office max_ttl=12h
       IPVALET_SSO_RULE_ADMINS: group=admins realm=office max_ttl=24h manual=yes
 
-      # Optional: Sign out also ends the authentik session.
+      # Optional: after Sign out, authentik's end-session page, which offers
+      # to log out of authentik too. Keep the trailing slash.
       IPVALET_SSO_LOGOUT_URL: https://auth.example.com/application/o/ip-valet/end-session/
 ```
 

@@ -164,7 +164,38 @@ services:
       # with a public certificate (Let's Encrypt, for example) every call
       # fails with "certificate signed by unknown authority".
       # IPVALET_DASHBOARD_API_CA_FILE: /certs/ca.crt
-      # Writable directory that holds the dashboard's login (login.json).
+
+      # -- Sign-in with OpenID Connect (authentik, for example) instead of
+      # the dashboard's own login. Setting the issuer turns it on; unset it
+      # and restart to use the dashboard's own login again. Register a client
+      # at the provider with the redirect URI
+      # <IPVALET_DASHBOARD_PUBLIC_URL>/auth/callback. See
+      # dashboard/docs/authentik.md.
+      # Where people open the dashboard, without a path.
+      # IPVALET_DASHBOARD_PUBLIC_URL: https://ipvalet-admin.example.com
+      # The provider's issuer URL, exactly as the provider writes it.
+      # IPVALET_DASHBOARD_OIDC_ISSUER: https://auth.example.com/application/o/ip-valet-dashboard/
+      # The client id registered at the provider.
+      # IPVALET_DASHBOARD_OIDC_CLIENT_ID: ip-valet-dashboard
+      # (secret) The client secret. Leave it unset for a public client (PKCE only).
+      # IPVALET_DASHBOARD_OIDC_CLIENT_SECRET: ""
+      # IPVALET_DASHBOARD_OIDC_CLIENT_SECRET_FILE: /run/secrets/dashboard_oidc_secret
+      # Who may sign in: members of these groups, and these users. Both are
+      # comma-separated and compared exactly; set at least one.
+      # IPVALET_DASHBOARD_OIDC_ALLOWED_GROUPS: ipvalet-admins
+      # IPVALET_DASHBOARD_OIDC_ALLOWED_USERS: ""
+      # Scopes requested; authentik sends groups with profile.
+      # IPVALET_DASHBOARD_OIDC_SCOPES: openid profile email
+      # Claims holding the user name and the groups, from the ID token or
+      # else userinfo. A dotted name reaches into nested claims.
+      # IPVALET_DASHBOARD_OIDC_USERNAME_CLAIM: preferred_username
+      # IPVALET_DASHBOARD_OIDC_GROUPS_CLAIM: groups
+      # The provider's sign-out page, where Sign out leads afterwards (keep
+      # authentik's trailing slash).
+      # IPVALET_DASHBOARD_OIDC_LOGOUT_URL: https://auth.example.com/application/o/ip-valet-dashboard/end-session/
+
+      # Writable directory that holds the dashboard's own login (login.json);
+      # not used with OpenID Connect.
       # IPVALET_DASHBOARD_DATA_DIR: /data
       # When session cookies are marked Secure: auto (when the browser reached
       # the dashboard over HTTPS), true (always; browsers then keep them only
@@ -187,7 +218,8 @@ services:
       # IPVALET_DASHBOARD_LOG_LEVEL: info
     # secrets: [dashboard_api_key]
     volumes:
-      # The login (admin / admin until you change it on first sign-in).
+      # The dashboard's own login (admin / admin until you change it on first
+      # sign-in).
       - dashboard-data:/data
       # Client certificate and CA for mutual TLS to the API (see above).
       # - ./certs/dashboard:/certs:ro
@@ -495,6 +527,8 @@ volumes:
 #     file: ./secrets/ipvalet_admin_key
 #   dashboard_api_key:
 #     file: ./secrets/dashboard_api_key
+#   dashboard_oidc_secret:
+#     file: ./secrets/dashboard_oidc_secret
 #   unifi_worker_key:
 #     file: ./secrets/unifi_worker_key
 #   unifi_controller_key:

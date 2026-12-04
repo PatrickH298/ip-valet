@@ -27,8 +27,8 @@ A reverse proxy in front is optional; the dashboard serves plain HTTP itself.
   signed-in user's name, so the audit log records the person (`on_behalf_of`)
   next to the dashboard's key (`actor`).
 - **Almost no state of its own.** No database. The one thing it keeps is its
-  login, in a small file in its data directory. Sessions live in memory, so a
-  restart signs everyone out.
+  own login, in a small file in its data directory, and nothing with OpenID
+  Connect. Sessions live in memory, so a restart signs everyone out.
 - **Server-rendered HTML.** Pages are Go `html/template`, forms are plain HTML
   forms, and v1 uses no JavaScript. That allows a strict Content Security
   Policy and needs no front-end build. htmx can be added later for progressive
@@ -36,8 +36,20 @@ A reverse proxy in front is optional; the dashboard serves plain HTTP itself.
 
 ## Signing in
 
-Without external sign-in, the dashboard has **one login**: a user name, a
-password and a sign-in method. Every signed-in session is a full admin.
+People sign in with the dashboard's own login or, when it is configured, with
+OpenID Connect, which replaces the own login. Every signed-in person is a full
+admin.
+
+Both are providers of one interface: identify the person on a request,
+challenge a request with nobody signed in (a redirect to sign in, or a 401
+with `WWW-Authenticate`), register their own routes, and say whether pages
+offer Sign out. Pages never depend on which one is in use, except that the
+Account page exists only for the own login.
+
+### The dashboard's own login
+
+Without OpenID Connect, the dashboard has **one login**: a user name, a
+password and a sign-in method.
 
 **First boot.** The login starts as the default:
 
@@ -87,15 +99,54 @@ plain-HTTP page elsewhere than localhost cannot keep the cookie; `false` never
 does. Over plain HTTP, the password and the cookie cross the network
 unencrypted.
 
-**External sign-in (later).** OpenID Connect, with a provider such as
-authentik, replaces the local login: people are whoever the provider says, and
-each is audited under their own name. Providers implement one interface:
-identify the user on a request, challenge a request with no user (redirect to a
-sign-in page, or 401 with `WWW-Authenticate`), and register their own routes
-(login, callback, logout). The local login is one such provider; adding OIDC
-means adding another and its settings, and pages do not change.
+### OpenID Connect
 
-**Brute force.** Failed sign-ins, and wrong current passwords on the Account
+`IPVALET_DASHBOARD_OIDC_ISSUER` turns it on. The own login is then not read,
+and its form, basic auth and Account page are gone.
+
+**The flow.** The authorization code flow with PKCE (S256), a state and a
+nonce. A request with nobody signed in is redirected to `/auth/login` at the
+public URL (`IPVALET_DASHBOARD_PUBLIC_URL`), so the round trip begins and ends
+on the host the provider returns to. That handler puts the state, nonce, PKCE
+verifier and the page asked for in a cookie (`__Host-ipvalet-oidc` over HTTPS,
+`HttpOnly`, `SameSite=Lax`, ten minutes), signed with a key that is random
+per process, and sends the browser to the provider. The provider returns to
+`/auth/callback`, which removes the cookie, checks the state, exchanges the
+code with the verifier and checks the ID token: the signature against the
+provider's published keys (not HS256), issuer, audience, expiry and nonce.
+The user name and groups come from the ID token, or from the userinfo
+endpoint when it lacks them (its subject must be the token's). Discovery
+happens at start and is retried at sign-in until it works, so a provider that
+starts later is not fatal.
+
+**Who gets in.** Only users named in `IPVALET_DASHBOARD_OIDC_ALLOWED_USERS` and
+members of a group in `IPVALET_DASHBOARD_OIDC_ALLOWED_GROUPS`. The dashboard
+does not start with neither set, so it never lets in everyone the provider
+knows. Names compare exactly. A user name must also be one the audit log can
+carry (no colon, no control characters), and when it is the `email` claim,
+the provider must not mark the address unverified. Anyone refused gets a page
+that says so, and the log records the user name, the groups the provider sent
+and why.
+
+**After sign-in.** A session like the own login's, under the user name, which
+`IPValet-On-Behalf-Of` carries to the audit log. Who may sign in is checked
+only then: someone taken out of an allowed group at the provider keeps their
+session until it ends (30 minutes idle, 12 hours in all, by default), and the
+allow lists change with a restart, which ends every session.
+
+**Sign out** deletes the session and leads to a signed-out page, or to the
+provider's sign-out page when `IPVALET_DASHBOARD_OIDC_LOGOUT_URL` is set (the
+Content Security Policy then lets forms lead to that origin). Without it, the
+person may still be signed in at the provider, which the page says.
+
+**When the provider is down.** Nobody can sign in. Unsetting the issuer and
+restarting brings back the own login; the other OpenID Connect settings are
+then ignored with a warning rather than refused, so that one change is
+enough.
+
+### Brute force
+
+Failed sign-ins with the own login, and wrong current passwords on the Account
 page, are throttled per client network (an IPv4 address or IPv6 /64), 10 a
 minute by default, as the API server does. Failures are not counted per user
 name, since that would let anyone lock out the login. A wrong user name costs
@@ -131,7 +182,7 @@ list of addresses and prefixes.
 | Keys | Every key, filterable by kind | Create admin keys; revoke any key |
 | Entries | Entries across realms, filterable by realm, user, group, prefix, state, client and worker, optionally including ended ones; per entry, its state on each worker and who added it | Add an entry for any realm, user and groups (through the realm's rules, with each refused group's reason); delete any entry, from the list or its page |
 | Audit | The audit log, filterable by time, actor, person, realm and action | |
-| Account | The login | Change the user name, password and sign-in method |
+| Account | The own login (not with OpenID Connect) | Change the user name, password and sign-in method |
 
 Lists page with the API's cursors. Times are shown in
 `IPVALET_DASHBOARD_TIMEZONE` (default UTC) and also as relative times.
@@ -162,7 +213,17 @@ Environment variables only, as for the API server. Secrets also accept a
 | `IPVALET_DASHBOARD_API_URL` | required | The API server, for example `http://api:8080`. A reverse proxy in between must let the dashboard reach `/v1/admin/` |
 | `IPVALET_DASHBOARD_API_KEY` *(secret)* | required | The admin key the dashboard uses |
 | `IPVALET_DASHBOARD_API_TIMEOUT` | `10s` | Timeout for each API call |
-| `IPVALET_DASHBOARD_DATA_DIR` | `/data` | Writable directory that holds the login (`login.json`) |
+| `IPVALET_DASHBOARD_DATA_DIR` | `/data` | Writable directory that holds the own login (`login.json`); not used with OpenID Connect |
+| `IPVALET_DASHBOARD_PUBLIC_URL` | none | Where people open the dashboard; required with OpenID Connect, whose redirect URI is this followed by `/auth/callback` |
+| `IPVALET_DASHBOARD_OIDC_ISSUER` | none | The provider's issuer URL; turns on OpenID Connect |
+| `IPVALET_DASHBOARD_OIDC_CLIENT_ID` | required with the issuer | The client id at the provider |
+| `IPVALET_DASHBOARD_OIDC_CLIENT_SECRET` *(secret)* | none | The client secret; unset for a public client |
+| `IPVALET_DASHBOARD_OIDC_ALLOWED_GROUPS` | none | Comma-separated groups whose members may sign in |
+| `IPVALET_DASHBOARD_OIDC_ALLOWED_USERS` | none | Comma-separated user names that may sign in; this or the groups is required |
+| `IPVALET_DASHBOARD_OIDC_SCOPES` | `openid profile email` | Scopes requested |
+| `IPVALET_DASHBOARD_OIDC_USERNAME_CLAIM` | `preferred_username` | The claim holding the user name |
+| `IPVALET_DASHBOARD_OIDC_GROUPS_CLAIM` | `groups` | The claim holding the groups |
+| `IPVALET_DASHBOARD_OIDC_LOGOUT_URL` | none | The provider's sign-out page, where Sign out leads |
 | `IPVALET_DASHBOARD_SECURE_COOKIES` | `auto` | When cookies are `Secure`: `auto` (over HTTPS), `true` or `false` |
 | `IPVALET_DASHBOARD_SESSION_IDLE` | `30m` | Idle time that ends a session |
 | `IPVALET_DASHBOARD_SESSION_MAX` | `12h` | Longest a session lasts |
@@ -177,8 +238,10 @@ Environment variables only, as for the API server. Secrets also accept a
 The dashboard is in the Compose example, on the same network as the API, with
 its API key as an environment variable (or, commented out, a Docker secret), a
 named volume at `/data` for its login, a read-only filesystem otherwise, and no
-capabilities. Where its port is published, and whether a proxy or a
-forward-auth layer such as authentik sits in front, is the deployer's choice.
+capabilities. Where its port is published, and whether a proxy sits in front,
+is the deployer's choice. To sign in with authentik, the dashboard is an
+OpenID Connect client of its own; see
+[the dashboard's authentik guide](../dashboard/docs/authentik.md).
 
 The dashboard's admin key should be its own named key with an expiry, created
 for it with `create-admin-key`, so that it can be revoked on its own and its
@@ -186,6 +249,6 @@ changes are recognisable in the audit log.
 
 ## Deferred
 
-- OpenID Connect sign-in, with one audited identity per person.
-- Roles, such as read-only users (only meaningful with external sign-in).
+- Roles, such as read-only users, from provider groups.
+- Checking group membership again during a session (with refresh tokens).
 - Live updates (server-sent events from the API) and JavaScript enhancements.

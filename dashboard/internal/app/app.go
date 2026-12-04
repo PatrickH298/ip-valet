@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"strings"
@@ -19,6 +20,7 @@ import (
 	"github.com/PatrickH298/ip-valet/dashboard/internal/auth"
 	"github.com/PatrickH298/ip-valet/dashboard/internal/config"
 	"github.com/PatrickH298/ip-valet/dashboard/internal/healthcheck"
+	"github.com/PatrickH298/ip-valet/dashboard/internal/seal"
 	"github.com/PatrickH298/ip-valet/dashboard/internal/tlsclient"
 	"github.com/PatrickH298/ip-valet/dashboard/internal/web"
 )
@@ -81,6 +83,10 @@ func Main(ctx context.Context, args []string, env Env) int {
 		}
 		fmt.Fprintf(env.Stdout, "The saved login in %s is gone. Restart the dashboard, sign in as %s with password %s, "+
 			"and choose a new password.\n", dir, auth.DefaultUsername, auth.DefaultPassword)
+		if v, ok := env.Getenv("IPVALET_DASHBOARD_OIDC_ISSUER"); ok && strings.TrimSpace(v) != "" {
+			fmt.Fprintln(env.Stdout, "While IPVALET_DASHBOARD_OIDC_ISSUER is set, the dashboard signs people in with "+
+				"OpenID Connect instead; unset it to use this login.")
+		}
 		return 0
 	case "healthcheck":
 		if len(args) != 0 {
@@ -143,13 +149,21 @@ type Dashboard struct {
 	log      *slog.Logger
 }
 
-// Start reads the login, checks the API server and builds the handler. An
-// API server that cannot be reached is only a warning, since it may start
-// later; one that refuses the dashboard's key is an error.
+// Start reads the local login, or contacts the OpenID Connect provider,
+// checks the API server and builds the handler. An API server or provider
+// that cannot be reached is only a warning, since it may start later; an API
+// server that refuses the dashboard's key is an error.
 func Start(ctx context.Context, cfg config.Config, log *slog.Logger) (*Dashboard, error) {
-	store, err := auth.OpenStore(cfg.DataDir)
-	if err != nil {
-		return nil, fmt.Errorf("IPVALET_DASHBOARD_DATA_DIR: %w", err)
+	for _, w := range cfg.Warnings {
+		log.Warn(w)
+	}
+	// With OpenID Connect, the local login is not used.
+	var store *auth.Store
+	if !cfg.OIDC.Enabled() {
+		var err error
+		if store, err = auth.OpenStore(cfg.DataDir); err != nil {
+			return nil, fmt.Errorf("IPVALET_DASHBOARD_DATA_DIR: %w", err)
+		}
 	}
 	tlsConf, err := tlsclient.Build(cfg.APITLS, log)
 	if err != nil {
@@ -183,9 +197,27 @@ func Start(ctx context.Context, cfg config.Config, log *slog.Logger) (*Dashboard
 	}
 
 	w, err := web.New(web.Options{API: client, Log: log, Location: cfg.Location, TrustedProxies: cfg.TrustedProxies,
-		Cookies: cfg.Cookies, SelfKeyID: keyID(cfg.APIKey), Version: Version})
+		Cookies: cfg.Cookies, SelfKeyID: keyID(cfg.APIKey), Version: Version, SignOutURL: cfg.OIDC.LogoutURL})
 	if err != nil {
 		return nil, err
+	}
+	if cfg.OIDC.Enabled() {
+		o := &auth.OIDC{Config: cfg.OIDC, PublicURL: cfg.PublicURL, Sessions: d.Sessions, Cookies: cfg.Cookies,
+			Sealer: seal.New(), Log: log, Render: w.LoginRenderer()}
+		w.Auth = o
+		d.Handler = w.Handler()
+		if u, err := url.Parse(cfg.OIDC.Issuer); err == nil && u.Scheme == "http" && !privateHost(u.Hostname()) {
+			log.Warn("IPVALET_DASHBOARD_OIDC_ISSUER uses plain HTTP to a host that does not look private; " +
+				"tokens and the client secret cross the network in the clear")
+		}
+		octx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		if err := o.Check(octx); err != nil {
+			log.Warn("the OpenID Connect provider is not answering yet; sign-in will retry it", "error", err.Error())
+		}
+		log.Info("signing in with OpenID Connect", "issuer", cfg.OIDC.Issuer, "public_url", cfg.PublicURL.String(),
+			"allowed_users", cfg.OIDC.AllowedUsers, "allowed_groups", cfg.OIDC.AllowedGroups)
+		return d, nil
 	}
 	local := &auth.Local{Store: store, Sessions: d.Sessions, Throttle: d.Throttle, Cookies: cfg.Cookies,
 		Log: log, Render: w.LoginRenderer()}

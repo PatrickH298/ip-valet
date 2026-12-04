@@ -21,7 +21,11 @@
     <a href="/audit"{{if eq .Section "audit"}} aria-current="page"{{end}}>Audit</a>
   </nav>
   <div class="who">
+    {{- if .Account}}
     <a href="/account"{{if eq .Section "account"}} aria-current="page"{{end}} title="Account">{{.User.Name}}</a>
+    {{- else}}
+    <span>{{.User.Name}}</span>
+    {{- end}}
     {{- if .CanSignOut}}
     <form method="post" action="/logout"><button class="link">Sign out</button></form>
     {{- end}}
