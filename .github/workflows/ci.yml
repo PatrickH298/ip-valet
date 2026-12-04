@@ -36,7 +36,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  STATICCHECK_VERSION: v0.8.2 # 2026.2.2
+  # Renovate keeps these current (renovate.json, the '# renovate:' manager).
+  # renovate: datasource=go depName=honnef.co/go/tools
+  STATICCHECK_VERSION: v0.8.2
+  # renovate: datasource=go depName=golang.org/x/vuln
   GOVULNCHECK_VERSION: v1.9.0
 
 jobs:
@@ -102,7 +105,8 @@ jobs:
 
   dco:
     name: DCO sign-off
-    # Dependency bots (Dependabot now, Renovate later) do not sign off.
+    # Dependency bots do not sign off: Renovate, and Dependabot's security
+    # updates if they are on.
     if: >-
       github.event_name == 'pull_request'
       && github.event.pull_request.user.login != 'dependabot[bot]'
