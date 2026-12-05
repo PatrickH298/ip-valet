@@ -12,13 +12,20 @@ Once signed in, a person sees:
   `IPVALET_SSO_MESSAGE_FILE` for a longer one): a welcome, or where to go once
   registered. It is plain text; line breaks are kept and `http://` and
   `https://` links become clickable.
-- **Register this device**: their detected IPv4 and IPv6 addresses, a subnet
-  for each (by default /32 and /64), and one button that registers them in
-  every realm their rules allow.
+- **This device**: whether their own registrations cover the device they are
+  using, in one line ("Registered", "Partly registered", "Expires in 2
+  hours", "Not accepted"...), and where each of its detected IPv4 and IPv6
+  addresses is registered. Below that, a subnet for each address (by default
+  /32 and /64), and one button that registers them in every realm their rules
+  allow, or renews them ("Renew my addresses", "Register IPv6 and renew
+  IPv4"). A registration covers an address when its prefix contains it, so a
+  /64 covers the whole IPv6 network. Other people's registrations never
+  count.
 - **Enter an address** (only if a rule allows it): any address or subnet,
   kept for a time they choose, within the limits.
 - **Registered addresses**: what they have registered, where, its state and
-  when it expires, with a Revoke button for each address. States update by
+  when it expires, with a Revoke button for each address. Those that cover
+  this device are tagged "this device" and listed first. States update by
   themselves while a worker applies an address ("Being applied" becomes
   "Active"). When a worker refuses one, the page says why in plain words (for
   example "Firewall does not accept this kind of address"), without the rule

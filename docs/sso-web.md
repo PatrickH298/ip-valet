@@ -62,9 +62,39 @@ worker treats as private. A subnet that overlaps one counts.
 
 **Live states.** After registering, entries read "Being applied" until each
 worker reports applying them. A second script polls `/status` (a JSON list
-of the person's entries and their states, behind the session) every three
+of the person's entries and their states, and the device panel, behind the
+session) every three
 seconds while any entry is still being applied or removed, for at most five
 minutes, and updates the page in place.
+
+**This device.** The first card says whether the person's own registrations
+cover the addresses of the device in use, and where. A registration covers an
+address when its prefix contains it; where several do, each realm and group
+shows the most useful (active before partly applied before being applied
+before refused, then the longest lasting). Other people's registrations are
+never considered: saying that someone else's lets this device in would tell
+the person that someone registered from here. The verdict is one of:
+
+| State | When |
+| --- | --- |
+| Registered | Every detected address is active everywhere it is registered. |
+| Expires in ... | As above, but a registration is in its last day and its last quarter (a week-long one in its final day, a day-long one in its final six hours). |
+| Partly registered | One address is not registered, or is refused or only partly applied somewhere. |
+| Being applied | A worker has yet to apply one of them. |
+| Not accepted | Nothing is active and something was refused. |
+| Not registered | None of its addresses is registered. |
+
+The page knows the connection's address at once and the other family's only
+once the detection script has asked its host, so while a detection host is
+configured it first says "Checking this device"; with scripts off, it shows
+the verdict for the connection's address. When detection ends, the script asks
+`/status` again with the detection proofs as `proof` parameters, and
+`/status` answers with the panel (`device`) next to the entries, covering the
+connection's address and those whose proofs are this session's. A proof that
+is not is ignored, as when registering. The register button says what it
+will do: "Register my addresses", "Renew my address(es)", or both ("Register
+IPv6 and renew IPv4"). In the list, registrations that cover the device are
+tagged "this device" and listed first.
 
 **Why a worker refused.** The page explains each worker code in words
 ("is not set up to take this address", "does not accept this kind of

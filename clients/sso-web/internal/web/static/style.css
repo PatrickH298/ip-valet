@@ -151,7 +151,40 @@ button.small { height: 32px; padding: 0 14px; font-size: 13px; }
 button.danger { color: var(--muted); background: transparent; border: 1px solid var(--line-strong); }
 button.danger:hover { color: var(--stop); border-color: var(--stop); background: rgba(242, 131, 111, 0.08); }
 
-/* Register this device: one row per address family. */
+/* This device: a verdict, then one row per address family, each saying
+   where that address is registered. */
+.verdict {
+  --tone: var(--dim);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 14px;
+  margin: -2px 0 18px;
+  padding: 14px 18px;
+  border: 1px solid color-mix(in srgb, var(--tone) 32%, transparent);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--tone) 7%, transparent);
+}
+.verdict[data-state="registered"] { --tone: var(--go); }
+.verdict[data-state="expiring"], .verdict[data-state="partly"], .verdict[data-state="pending"] { --tone: var(--brass); }
+.verdict[data-state="refused"] { --tone: var(--stop); }
+/* Without scripts nothing is detected: the server's own verdict shows. */
+@media (scripting: none) { .verdict.scripted { display: none; } }
+.verdict .light {
+  grid-row: 1 / span 2;
+  width: 11px;
+  height: 11px;
+  margin-top: 8px;
+  border-radius: 50%;
+  color: var(--tone);
+  background: currentColor;
+  box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 22%, transparent);
+}
+.verdict[data-state="pending"] .light, .verdict[data-state="checking"] .light { animation: working 1.6s ease-in-out infinite; }
+.verdict p { margin: 0; }
+.verdict-title { font-size: 19px; font-weight: 600; letter-spacing: -0.015em; line-height: 1.4; }
+.verdict-line { color: var(--soft); font-size: 14px; line-height: 1.55; }
+.verdict-line:empty { display: none; }
+
 .addresses { display: grid; gap: 10px; margin: 0 0 18px; }
 .addr-row {
   display: grid;
@@ -175,6 +208,13 @@ button.danger:hover { color: var(--stop); border-color: var(--stop); background:
 .addr-row[data-state="detecting"] .addr, .addr-row[data-state="none"] .addr { color: var(--dim); font: 400 14px var(--sans); }
 .addr-row label.subnet { flex-direction: row; align-items: center; gap: 10px; }
 .addr-row label.subnet select { height: 38px; border-radius: 10px; background: var(--surface); }
+ul.device-places { grid-column: 2 / -1; display: grid; gap: 2px; margin: 0; padding: 8px 0 0; border-top: 1px dashed var(--line-strong); list-style: none; }
+ul.device-places:empty { display: none; }
+ul.device-places li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; padding: 3px 0; font-size: 13.5px; }
+ul.device-places li strong { font-weight: 600; }
+ul.device-places li .muted { font-size: 13px; }
+ul.device-places li small { flex-basis: 100%; }
+ul.device-places li small.detail:empty { display: none; }
 #register > .muted { margin: 0 0 20px; }
 
 /* Enter an address: the hint under the field must not push the rest of
@@ -192,7 +232,9 @@ label.grow input { width: 100%; }
 ul.registrations { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
 li.registration { position: relative; padding: 14px 18px 12px; border-radius: 14px; background: var(--raised); }
 .reg-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.reg-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
 .reg-head code { font-size: 16.5px; font-weight: 600; overflow-wrap: anywhere; }
+.tag.device-tag { color: var(--brass); border-color: rgba(226, 176, 74, 0.35); background: rgba(226, 176, 74, 0.1); }
 /* The stub: a perforation with a notch cut from each edge. */
 ul.places { position: relative; list-style: none; margin: 14px -18px 0; padding: 8px 18px 0; border-top: 2px dashed var(--line-strong); }
 ul.places::before, ul.places::after {
@@ -220,9 +262,9 @@ ul.places li small.detail:empty { display: none; }
 .state-pending, .state-partial, .state-removing { color: var(--brass); }
 .state-pending::before, .state-partial::before, .state-removing::before { animation: working 1.6s ease-in-out infinite; }
 .state-rejected { color: var(--stop); }
-.state-unrouted, .state-removed, .state-expired { color: var(--dim); }
+.state-unrouted, .state-removed, .state-expired, .state-none { color: var(--dim); }
 @keyframes working { 50% { box-shadow: 0 0 0 5px color-mix(in srgb, currentColor 6%, transparent); } }
-@media (prefers-reduced-motion: reduce) { .badge::before { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .badge::before, .verdict .light { animation: none !important; } }
 
 /* ---------- results of the last action ---------- */
 .flash { margin: 0 0 24px; padding: 18px 22px; border: 1px solid rgba(127, 207, 148, 0.3); border-radius: 16px; background: rgba(127, 207, 148, 0.07); }
@@ -269,6 +311,9 @@ footer { width: var(--shell); margin: 0 auto; border-top: 2px dashed var(--line)
   .card { padding: 20px 18px; border-radius: 18px; }
   .addr-row { grid-template-columns: 52px minmax(0, 1fr); }
   .addr-row label.subnet { grid-column: 2; }
+  ul.device-places { grid-column: 1 / -1; }
+  .verdict { padding: 12px 14px; column-gap: 12px; }
+  .verdict-title { font-size: 17px; }
   /* A full IPv6 address fits on one line at this size. */
   .addr-row .addr { font-size: 15px; }
   .reg-head code { font-size: 14px; }

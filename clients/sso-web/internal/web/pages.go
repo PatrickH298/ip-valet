@@ -136,21 +136,26 @@ type slot struct {
 	Field     string // the subnet field's name
 	Subnets   []int
 	Default   int
+	Status    *familyStatus // where Addr is registered; nil until detected
 }
 
 type placeView struct {
-	ID         string // the entry, for live updates
-	Where      string
-	State      string
-	StateLabel string
-	Expires    string
-	Detail     string
+	ID         string `json:"id"` // the entry, for live updates
+	Where      string `json:"where"`
+	State      string `json:"state"`
+	StateLabel string `json:"label"`
+	Expires    string `json:"expires"`
+	Detail     string `json:"detail"`
+	expires    *time.Time
+	updated    time.Time
 }
 
 type addressView struct {
-	Prefix  string
-	Places  []placeView
-	updated time.Time
+	Prefix     string
+	Places     []placeView
+	ThisDevice bool // it covers an address of the device in use
+	prefix     netip.Prefix
+	updated    time.Time
 }
 
 type ttlOption struct {
@@ -173,6 +178,7 @@ type homeView struct {
 	V4, V6      slot
 	Token       string
 	Manual      *manualView
+	Device      deviceView
 	Addresses   []addressView
 	ListError   string
 }
@@ -214,6 +220,20 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request, sess Session, gran
 			MaxV4: s.MaxSubnetV4, MaxV6: s.MaxSubnetV6, Where: joinAnd(places)}
 	}
 	v.Addresses, v.ListError = s.addresses(r.Context(), sess.User, grants)
+	v.Device = deviceUnknown
+	if v.ListError == "" {
+		v.Device = deviceStatus(v.Addresses, []netip.Addr{conn}, time.Now(), s.when)
+		v.Device.Checking = v.V4.DetectURL != "" || v.V6.DetectURL != ""
+		markDevice(v.Addresses, v.Device)
+	}
+	for i := range v.Device.Families {
+		f := &v.Device.Families[i]
+		if f.Family == "ipv4" {
+			v.V4.Status = f
+		} else {
+			v.V6.Status = f
+		}
+	}
 	s.render(w, http.StatusOK, "home", "Your addresses", sess.User, v)
 }
 
@@ -225,7 +245,10 @@ type statusEntry struct {
 }
 
 // status answers GET /status with the state of each of the person's
-// entries, for the page's script to update itself while workers apply them.
+// entries, for the page's script to update itself while workers apply them,
+// and the device panel. The panel covers the address of this request's
+// connection and those the detection hosts saw for this session, whose
+// proofs come as proof parameters.
 func (s *Server) status(w http.ResponseWriter, r *http.Request, sess Session, grants []rules.Grant) {
 	addrs, problem := s.addresses(r.Context(), sess.User, grants)
 	w.Header().Set("Content-Type", "application/json")
@@ -240,7 +263,9 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request, sess Session, gr
 			entries = append(entries, statusEntry{ID: p.ID, State: p.State, Label: p.StateLabel, Detail: p.Detail})
 		}
 	}
-	_ = json.NewEncoder(w).Encode(map[string]any{"entries": entries})
+	v4, v6, _ := s.detected(r, sess, r.URL.Query()["proof"])
+	device := deviceStatus(addrs, []netip.Addr{v4, v6}, time.Now(), s.when)
+	_ = json.NewEncoder(w).Encode(map[string]any{"entries": entries, "device": device})
 }
 
 // addresses lists the person's live entries in the realms they may use,
@@ -260,14 +285,15 @@ func (s *Server) addresses(ctx context.Context, user string, grants []rules.Gran
 			}
 			a := byPrefix[e.Prefix]
 			if a == nil {
-				a = &addressView{Prefix: e.Prefix}
+				pfx, _ := netip.ParsePrefix(e.Prefix)
+				a = &addressView{Prefix: e.Prefix, prefix: pfx.Masked()}
 				byPrefix[e.Prefix] = a
 			}
 			if e.UpdatedAt.After(a.updated) {
 				a.updated = e.UpdatedAt
 			}
 			p := placeView{ID: e.ID, Where: where(e.Realm, e.Group), State: e.State, StateLabel: stateLabel(e.State),
-				Expires: "No time limit", Detail: workerDetail(e)}
+				Expires: "No time limit", Detail: workerDetail(e), expires: e.ExpiresAt, updated: e.UpdatedAt}
 			if e.ExpiresAt != nil {
 				p.Expires = "Until " + s.when(*e.ExpiresAt)
 			}
@@ -442,7 +468,7 @@ func (s *Server) registerDetected(w http.ResponseWriter, r *http.Request, sess S
 		s.Fail(w, r, http.StatusBadRequest, "Request refused", "The form could not be read.")
 		return
 	}
-	v4, v6, stale := s.detected(r, sess)
+	v4, v6, stale := s.detected(r, sess, r.PostForm["proof"])
 	var prefixes []netip.Prefix
 	if v4.IsValid() {
 		prefixes = append(prefixes, netip.PrefixFrom(v4, subnetField(r, "subnet_v4", s.MaxSubnetV4, 32, s.DefaultSubnetV4)).Masked())

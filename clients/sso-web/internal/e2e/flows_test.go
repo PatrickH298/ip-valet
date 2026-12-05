@@ -377,6 +377,102 @@ func TestLiveStatus(t *testing.T) {
 	}
 }
 
+// The device panel says whether the person's own registrations cover the
+// device's addresses: the connection's, at once, and the one the other
+// family's detection host saw, through /status with its proof.
+func TestDevicePanel(t *testing.T) {
+	if env.skip != "" {
+		t.Skip(env.skip)
+	}
+	idp := newFakeOIDC(t)
+	s := startSite(t, with(idp.env(), rulesEnv(nil)))
+	// Someone else registers the address first: that is not dev's.
+	idp.signInAs("eve", "vpn-users")
+	eve := newBrowser(t, "8.8.4.6")
+	eve.get(s.base + "/")
+	mustContain(t, eve.post(s.base+"/register", s.base, url.Values{}), "8.8.4.6/32 in vpn")
+
+	idp.signInAs("dev", "vpn-users")
+	b := newBrowser(t, "8.8.4.6")
+	home := b.get(s.base + "/")
+	// The page says it is checking until its script has asked for the IPv6
+	// address; without scripts, it shows what is known.
+	mustContain(t, home, "This device", `data-state="checking"`, "Checking this device", `data-fallback-state="none"`,
+		`<noscript><div class="verdict" data-state="none"`, "You have not registered its address.", "Register my addresses")
+	mustNotContain(t, home, "this device Revoke")
+
+	type device struct {
+		State, Title, Line, Button string
+		Families                   []struct {
+			Family, Level string
+			Prefixes      []string
+			Places        []map[string]string
+		}
+	}
+	status := func(proofs ...string) device {
+		t.Helper()
+		q := url.Values{"proof": proofs}
+		p := b.get(s.base + "/status?" + q.Encode())
+		var out struct{ Device device }
+		if err := json.Unmarshal([]byte(p.body), &out); err != nil || p.status != 200 {
+			t.Fatalf("%d %s", p.status, p.body)
+		}
+		return out.Device
+	}
+	if d := status(); d.State != "none" || len(d.Families) != 1 || d.Families[0].Family != "ipv4" ||
+		d.Families[0].Level != "none" || len(d.Families[0].Prefixes) != 0 {
+		t.Fatalf("before registering: %+v", d)
+	}
+
+	// dev registers the IPv4 address; the IPv6 one, detected later, is not.
+	mustContain(t, b.post(s.base+"/register", s.base, url.Values{}), "8.8.4.6/32 in vpn")
+	proof := detect(t, s, detectToken(t, b.get(s.base+"/")), "2a00:1450:4001:80b::6")["proof"]
+	d := status(proof)
+	if d.State != "pending" || len(d.Families) != 2 || d.Families[0].Level != "pending" ||
+		d.Families[0].Prefixes[0] != "8.8.4.6/32" || d.Families[1].Level != "none" || d.Button != "Register IPv6 and renew IPv4" {
+		t.Fatalf("after registering IPv4: %+v", d)
+	}
+	if pl := d.Families[0].Places; len(pl) != 1 || pl[0]["where"] != "vpn" || pl[0]["state"] != "pending" || pl[0]["id"] == "" {
+		t.Fatalf("places: %v", pl)
+	}
+	// Once applied, IPv4 is active and IPv6 still missing.
+	st, ds := call(env.api, env.workerKey, "GET", "/v1/worker/desired-state", nil)
+	if st != 200 {
+		t.Fatalf("desired state: %d %v", st, ds)
+	}
+	if st, out := call(env.api, env.workerKey, "POST", "/v1/worker/status", map[string]any{"instance": "fw-1",
+		"revision": ds["revision"], "generated_at": ds["generated_at"], "rejected": []any{}}); st != 200 {
+		t.Fatalf("report: %d %v", st, out)
+	}
+	if d := status(proof); d.State != "partly" || d.Title != "Partly registered" ||
+		d.Line != "IPv6 is not registered, so sites you reach over IPv6 may not let you in." {
+		t.Fatalf("applied: %+v", d)
+	}
+	// Without the proof, only the connection's address is known.
+	if d := status(); d.State != "registered" || d.Line[:len("Active in vpn until")] != "Active in vpn until" ||
+		d.Button != "Renew my address" {
+		t.Fatalf("IPv4 alone: %+v", d)
+	}
+	// Someone else's proof, or a forged one, adds nothing.
+	idp.signInAs("finn", "vpn-users")
+	finn := newBrowser(t, "8.8.4.7")
+	finnsProof := detect(t, s, detectToken(t, finn.get(s.base+"/")), "2a00:1450:4001:80b::7")["proof"]
+	if d := status(finnsProof, "garbage"); len(d.Families) != 1 || d.State != "registered" {
+		t.Fatalf("another session's proof: %+v", d)
+	}
+
+	// The list marks the registration that covers the device, and puts it first.
+	mustContain(t, b.post(s.base+"/register/manual", s.base, url.Values{"address": {"1.0.0.9"}, "ttl": {"1d"}}),
+		"Registered", "1.0.0.9/32 in vpn")
+	home = b.get(s.base + "/")
+	txt := text(home.body)
+	if strings.Count(home.body, `class="tag device-tag"`) != 1 ||
+		!strings.Contains(txt, "8.8.4.6/32 this device Revoke") || strings.Index(txt, "8.8.4.6/32") > strings.Index(txt, "1.0.0.9/32") {
+		t.Fatalf("list:\n%s", txt)
+	}
+	mustContain(t, home, `<noscript><div class="verdict" data-state="registered"`)
+}
+
 // sso-web reaches the API through an ingress that requires a client
 // certificate; without one, the ingress turns it away.
 func TestThroughMutualTLSProxy(t *testing.T) {
