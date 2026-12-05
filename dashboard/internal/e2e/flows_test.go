@@ -6,8 +6,10 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/PatrickH298/ip-valet/dashboard/internal/app"
 	"github.com/PatrickH298/ip-valet/dashboard/internal/auth"
@@ -332,6 +334,29 @@ func TestEntries(t *testing.T) {
 	if p := d.get("/entries?realm=" + s.Realm + "&user=carol"); strings.Contains(p.Body, "8.8.1.2/32") {
 		t.Fatal("the user filter let dave's entry through")
 	}
+	// Each row says when the entry was registered: the API's created_at,
+	// relative, with the time itself on hover. A renewal keeps it; renew a
+	// second later, since the page shows times to the second.
+	time.Sleep(1100 * time.Millisecond)
+	if renewed := s.submit(t, "carol", "8.8.1.1"); renewed != id {
+		t.Fatalf("the renewal made a new entry %s", renewed)
+	}
+	e := admin(t, 200, "GET", "/v1/admin/entries/"+id, nil)
+	stamp := func(field string) string {
+		at, err := time.Parse(time.RFC3339Nano, e[field].(string))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return at.UTC().Format("2006-01-02 15:04:05 MST")
+	}
+	if stamp("created_at") == stamp("updated_at") {
+		t.Fatalf("the renewal left updated_at alone: %v", e)
+	}
+	p := d.get("/entries?realm="+s.Realm+"&user=carol").must(t, 200, "<th>Registered</th>")
+	registered := `<td title="` + stamp("created_at") + `">(moments|\d+ minutes?) ago</td>`
+	if !regexp.MustCompile(registered).MatchString(p.Body) {
+		t.Fatalf("no %s in\n%s", registered, p.Body)
+	}
 	d.get("/entries?prefix=not-a-prefix").must(t, 200, "The prefix filter")
 	d.get("/entries/"+id).must(t, 200, "8.8.1.1/32 for carol", "Delete this entry")
 
@@ -339,7 +364,7 @@ func TestEntries(t *testing.T) {
 	other := items(admin(t, 200, "GET", "/v1/admin/entries?realm="+s.Realm+"&user=dave", nil))[0]["id"].(string)
 	list := "/entries?realm=" + s.Realm + "&user=dave"
 	d.get(list).must(t, 200, `action="/entries/`+other+`/delete"`)
-	p := d.post("/entries/"+other+"/delete", url.Values{"back": {list}}).
+	p = d.post("/entries/"+other+"/delete", url.Values{"back": {list}}).
 		must(t, 200, "Delete 8.8.1.2/32 for dave?", "In realm "+s.Realm+", group g.")
 	p = d.confirm(p).must(t, 200, "Deleted 8.8.1.2/32 for dave.")
 	if p.URL.RequestURI() != list {
