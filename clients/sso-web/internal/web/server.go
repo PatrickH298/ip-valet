@@ -85,7 +85,7 @@ func New(o Options) (*Server, error) {
 		// form-action also covers where a form's response redirects.
 		forms += " " + o.LogoutURL.Scheme + "://" + o.LogoutURL.Host
 	}
-	s.csp = "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; connect-src " + connect +
+	s.csp = "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; connect-src " + connect +
 		"; form-action " + forms + "; frame-ancestors 'none'; base-uri 'none'"
 	return s, nil
 }
