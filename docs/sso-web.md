@@ -157,8 +157,8 @@ while it is unset, and logs once when an untrusted peer sends the header.
     requests.
   - A new session id is made at every sign-in.
   - `next` targets are restricted to paths on the site.
-- **Content-Security-Policy:** `default-src 'none'`; styles and scripts from
-  the site only; `connect-src` the site itself (for `/status`) and the
+- **Content-Security-Policy:** `default-src 'none'`; styles, scripts, images
+  and fonts from the site only; `connect-src` the site itself (for `/status`) and the
   detection hosts; `form-action` the site, plus the logout URL's origin when
   one is set.
 - **Container:** distroless, non-root, no writable filesystem, any uid:gid.

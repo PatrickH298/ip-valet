@@ -41,9 +41,14 @@ func staticHandler() http.Handler {
 	sub, _ := fs.Sub(staticFS, "static")
 	files := http.StripPrefix("/static/", http.FileServerFS(sub))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("v") == styleVersion {
+		switch {
+		case r.URL.Query().Get("v") == styleVersion:
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-		} else {
+		case strings.HasPrefix(r.URL.Path, "/static/fonts/") || r.URL.Path == "/static/icon.svg":
+			// Embedded files have no validators, so without this every page
+			// would fetch them again. They change only with a release.
+			w.Header().Set("Cache-Control", "public, max-age=86400")
+		default:
 			w.Header().Set("Cache-Control", "no-cache")
 		}
 		files.ServeHTTP(w, r)

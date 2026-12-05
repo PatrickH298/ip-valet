@@ -152,6 +152,20 @@ func TestSecurityHeaders(t *testing.T) {
 		!strings.HasPrefix(s.Header.Get("Content-Type"), "text/css") {
 		t.Fatalf("stylesheet %s: %d %v", style, s.Status, s.Header)
 	}
+	// The fonts and the icon load under the policy, and are cached for a day.
+	if csp := p.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "font-src 'self'") || !strings.Contains(csp, "img-src 'self'") {
+		t.Errorf("Content-Security-Policy %q lets in no fonts or images from the site", csp)
+	}
+	for path, typ := range map[string]string{
+		"/static/fonts/space-grotesk-latin-wght-normal.woff2":  "font/woff2",
+		"/static/fonts/jetbrains-mono-latin-wght-normal.woff2": "font/woff2",
+		"/static/icon.svg": "image/svg+xml",
+	} {
+		r := d.get(path)
+		if r.Status != 200 || r.Header.Get("Content-Type") != typ || r.Header.Get("Cache-Control") != "public, max-age=86400" {
+			t.Errorf("%s: %d %v", path, r.Status, r.Header)
+		}
+	}
 }
 
 // TestRuleWithImpact adds a cap rule that existing entries break: the
