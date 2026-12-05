@@ -15,8 +15,19 @@
 </div>
 
 <div class="home-forms">
-<section class="card">
-  <h2>Register this device</h2>
+<section class="card device" id="device">
+  <h2>This device</h2>
+  {{- if .Device.Checking}}
+  <div class="verdict scripted" data-state="checking" role="status"
+    data-fallback-state="{{.Device.State}}" data-fallback-title="{{.Device.Title}}" data-fallback-line="{{.Device.Line}}">
+    <span class="light" aria-hidden="true"></span>
+    <p class="verdict-title">Checking this device</p>
+    <p class="verdict-line">Looking for its other address.</p>
+  </div>
+  <noscript>{{template "verdict" .Device}}</noscript>
+  {{- else}}
+  {{template "verdict" .Device}}
+  {{- end}}
   <form method="post" action="/register" id="register" data-detect-token="{{.Token}}">
     <div class="addresses">
       {{- range $s := list .V4 .V6}}
@@ -29,11 +40,27 @@
             {{- range $s.Subnets}}<option value="{{.}}"{{if eq . $s.Default}} selected{{end}}>/{{.}}</option>{{end}}
           </select>
         </label>
+        <ul class="device-places" aria-label="Where your {{$s.Label}} address is registered">
+          {{- with $s.Status}}{{range .Places}}{{template "place" .}}{{else}}<li class="device-none"><span class="badge state-none">Not registered</span></li>{{end}}{{end -}}
+        </ul>
       </div>
       {{- end}}
     </div>
     <p class="muted">{{.AutoSummary}}</p>
-    <button>Register my addresses</button>
+    {{- if .Continue}}
+    {{- /* The step people need next leads: Continue once this device is
+           registered, registering until then, and while the page is still
+           checking, so that the buttons only ever swap towards Continue.
+           status.js and detect.js swap them. */}}
+    {{- $lead := and (eq .Device.State "registered") (not .Device.Checking)}}
+    <div class="device-actions">
+      <button data-device-button{{if $lead}} class="secondary"{{end}}>{{.Device.Button}}</button>
+      <a class="button{{if not $lead}} secondary{{end}}" href="{{.Continue.URL}}" data-continue>
+        {{- .Continue.Label}}<span class="arrow" aria-hidden="true">→</span></a>
+    </div>
+    {{- else}}
+    <button data-device-button>{{.Device.Button}}</button>
+    {{- end}}
   </form>
 </section>
 
@@ -67,19 +94,14 @@
   {{- else}}
   <ul class="registrations">
     {{- range .Addresses}}
-    <li class="registration">
+    <li class="registration" data-prefix="{{.Prefix}}">
       <div class="reg-head">
-        <code>{{.Prefix}}</code>
+        <span class="reg-name"><code>{{.Prefix}}</code>{{if .ThisDevice}}<span class="tag device-tag">this device</span>{{end}}</span>
         <form method="post" action="/revoke"><input type="hidden" name="prefix" value="{{.Prefix}}"><button class="danger small">Revoke</button></form>
       </div>
       <ul class="places">
         {{- range .Places}}
-        <li data-entry="{{.ID}}" data-state="{{.State}}">
-          <strong>{{.Where}}</strong>
-          <span class="badge state-{{.State}}">{{.StateLabel}}</span>
-          <span class="muted">{{.Expires}}</span>
-          <small class="muted detail">{{.Detail}}</small>
-        </li>
+        {{template "place" .}}
         {{- end}}
       </ul>
     </li>
@@ -92,3 +114,16 @@
 <script src="/static/detect.js"></script>
 <script src="/static/status.js"></script>
 {{end}}
+
+{{define "verdict"}}<div class="verdict" data-state="{{.State}}" role="status">
+    <span class="light" aria-hidden="true"></span>
+    <p class="verdict-title">{{.Title}}</p>
+    <p class="verdict-line">{{.Line}}</p>
+  </div>{{end}}
+
+{{define "place"}}<li data-entry="{{.ID}}" data-state="{{.State}}">
+          <strong>{{.Where}}</strong>
+          <span class="badge state-{{.State}}">{{.StateLabel}}</span>
+          <span class="muted">{{.Expires}}</span>
+          <small class="muted detail">{{.Detail}}</small>
+        </li>{{end}}

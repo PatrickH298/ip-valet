@@ -123,6 +123,39 @@ func TestLogoutURL(t *testing.T) {
 	}
 }
 
+// The Continue button is optional; its URL may have a path, query and
+// fragment, and its label defaults to Continue.
+func TestContinue(t *testing.T) {
+	env := base()
+	if c, err := load(t, env, nil); err != nil || c.ContinueURL != nil || c.ContinueLabel != "" {
+		t.Fatalf("by default: %v %q %v", c.ContinueURL, c.ContinueLabel, err)
+	}
+	env["IPVALET_SSO_CONTINUE_URL"] = " https://dash.example.com/d/home?org=1#top "
+	c, err := load(t, env, nil)
+	if err != nil || c.ContinueURL.String() != "https://dash.example.com/d/home?org=1#top" || c.ContinueLabel != "Continue" {
+		t.Fatalf("%v %q %v", c.ContinueURL, c.ContinueLabel, err)
+	}
+	env["IPVALET_SSO_CONTINUE_LABEL"] = "  Open the\tdashboard "
+	if c, err := load(t, env, nil); err != nil || c.ContinueLabel != "Open the dashboard" {
+		t.Fatalf("%q %v", c.ContinueLabel, err)
+	}
+	for set, want := range map[[2]string]string{
+		{"javascript:alert(1)", ""}:                           "IPVALET_SSO_CONTINUE_URL: must be an http or https URL",
+		{"dash.example.com", ""}:                              "IPVALET_SSO_CONTINUE_URL: must be an http or https URL",
+		{"https:///home", ""}:                                 "IPVALET_SSO_CONTINUE_URL: must name a host",
+		{"https://me:pw@dash.example.com", ""}:                "IPVALET_SSO_CONTINUE_URL: must not carry credentials",
+		{"", "Open the dashboard"}:                            "IPVALET_SSO_CONTINUE_LABEL: is set, but IPVALET_SSO_CONTINUE_URL",
+		{"https://dash.example.com", strings.Repeat("x", 41)}: "IPVALET_SSO_CONTINUE_LABEL: must be at most 40 characters",
+		{"https://dash.example.com", "Open\x07"}:              "IPVALET_SSO_CONTINUE_LABEL: must be plain text",
+	} {
+		env := base()
+		env["IPVALET_SSO_CONTINUE_URL"], env["IPVALET_SSO_CONTINUE_LABEL"] = set[0], set[1]
+		if _, err := load(t, env, nil); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v, want %q", set, err, want)
+		}
+	}
+}
+
 func TestErrors(t *testing.T) {
 	cases := []struct {
 		set  map[string]string

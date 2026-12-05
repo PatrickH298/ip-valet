@@ -80,10 +80,11 @@ func (s *Server) detect(w http.ResponseWriter, r *http.Request) {
 		Private: rules.IsPrivate(netip.PrefixFrom(ip, ip.BitLen()))})
 }
 
-// detected returns the addresses a register form may use: the one its own
-// connection came from, and those the detection hosts saw for this session.
-// It reports whether a proof had expired or was not this session's.
-func (s *Server) detected(r *http.Request, sess Session) (v4, v6 netip.Addr, stale bool) {
+// detected returns the addresses of the device: the one the request's own
+// connection came from, and those the detection hosts saw for this session,
+// whose proofs are given. It reports whether a proof had expired or was not
+// this session's.
+func (s *Server) detected(r *http.Request, sess Session, proofs []string) (v4, v6 netip.Addr, stale bool) {
 	set := func(a netip.Addr) {
 		switch {
 		case a.Is4() && !v4.IsValid():
@@ -94,7 +95,7 @@ func (s *Server) detected(r *http.Request, sess Session) (v4, v6 netip.Addr, sta
 	}
 	set(httpx.ClientIPFrom(r.Context()))
 	tag := s.sessionTag(sess)
-	for _, raw := range r.PostForm["proof"] {
+	for _, raw := range proofs {
 		var p detectProof
 		if err := s.Sealer.Open("detect-proof", raw, &p); err != nil || p.S != tag {
 			stale = true

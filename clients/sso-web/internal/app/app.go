@@ -169,7 +169,7 @@ func Start(ctx context.Context, cfg config.Config, log *slog.Logger) (*Site, err
 		DefaultSubnetV4: cfg.DefaultSubnetV4, DefaultSubnetV6: cfg.DefaultSubnetV6,
 		MaxSubnetV4: cfg.MaxSubnetV4, MaxSubnetV6: cfg.MaxSubnetV6,
 		Cookies: cfg.Cookies, TrustedProxies: cfg.TrustedProxies, TrustAll: cfg.TrustAll, LogoutURL: cfg.LogoutURL,
-		Version: Version,
+		ContinueURL: cfg.ContinueURL, ContinueLabel: cfg.ContinueLabel, Version: Version,
 	})
 	if err != nil {
 		return nil, err
@@ -268,6 +268,9 @@ func check(ctx context.Context, env Env) int {
 		}
 		fmt.Fprintf(out, "  %s: %s → realm %s as group %s; one click %s, at most %s%s\n",
 			r.Label(), strings.Join(who, " and "), r.Realm, as, r.TTL, r.MaxTTL, manual)
+	}
+	if cfg.ContinueURL != nil {
+		fmt.Fprintf(out, "\nContinue button: %q, to %s\n", cfg.ContinueLabel, cfg.ContinueURL)
 	}
 	failed := false
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))

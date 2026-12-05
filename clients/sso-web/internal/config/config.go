@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/PatrickH298/ip-valet/clients/sso-web/internal/httpx"
@@ -80,6 +81,11 @@ type Config struct {
 	TrustAll       bool // every peer's X-Forwarded-For is believed (the default)
 	LogoutURL      *url.URL
 
+	// ContinueURL is where the page's Continue button goes, such as a
+	// dashboard that the registrations open; nil = no button.
+	ContinueURL   *url.URL
+	ContinueLabel string
+
 	Location        *time.Location
 	ShutdownTimeout time.Duration
 	LogLevel        slog.Level
@@ -96,6 +102,9 @@ type Environ func() []string
 
 // MaxMessage is the longest IPVALET_SSO_MESSAGE, in characters.
 const MaxMessage = 4000
+
+// MaxContinueLabel is the longest IPVALET_SSO_CONTINUE_LABEL, in characters.
+const MaxContinueLabel = 40
 
 // RulePrefix starts the name of every rule variable.
 const RulePrefix = "IPVALET_SSO_RULE_"
@@ -305,6 +314,7 @@ func Load(getenv Getenv, read ReadFile, environ Environ) (Config, error) {
 			c.LogoutURL, _ = url.Parse(raw)
 		}
 	}
+	l.loadContinue(&c)
 
 	loc, err := time.LoadLocation(l.raw("IPVALET_SSO_TIMEZONE", "UTC"))
 	if err != nil {
@@ -328,6 +338,41 @@ func Load(getenv Getenv, read ReadFile, environ Environ) (Config, error) {
 		return Config{}, errors.Join(l.errs...)
 	}
 	return c, nil
+}
+
+// loadContinue reads the optional Continue button: where it goes, which may
+// be any http or https URL without credentials, and its words.
+func (l *loader) loadContinue(c *Config) {
+	raw := strings.TrimSpace(l.raw("IPVALET_SSO_CONTINUE_URL", ""))
+	if raw != "" {
+		u, err := url.Parse(raw)
+		switch {
+		case err != nil:
+			l.fail("IPVALET_SSO_CONTINUE_URL", "%v", err)
+		case u.Scheme != "http" && u.Scheme != "https":
+			l.fail("IPVALET_SSO_CONTINUE_URL", "must be an http or https URL")
+		case u.Host == "":
+			l.fail("IPVALET_SSO_CONTINUE_URL", "must name a host")
+		case u.User != nil:
+			l.fail("IPVALET_SSO_CONTINUE_URL", "must not carry credentials")
+		default:
+			c.ContinueURL = u
+		}
+	}
+	label := strings.Join(strings.Fields(l.raw("IPVALET_SSO_CONTINUE_LABEL", "")), " ")
+	switch {
+	case label != "" && raw == "":
+		l.fail("IPVALET_SSO_CONTINUE_LABEL", "is set, but IPVALET_SSO_CONTINUE_URL, where the button goes, is not")
+	case !utf8.ValidString(label) || strings.IndexFunc(label, unicode.IsControl) >= 0:
+		l.fail("IPVALET_SSO_CONTINUE_LABEL", "must be plain text")
+	case utf8.RuneCountInString(label) > MaxContinueLabel:
+		l.fail("IPVALET_SSO_CONTINUE_LABEL", "must be at most %d characters", MaxContinueLabel)
+	case label == "":
+		label = "Continue"
+	}
+	if c.ContinueURL != nil {
+		c.ContinueLabel = label
+	}
 }
 
 func (l *loader) loadOIDC(c *Config) {
