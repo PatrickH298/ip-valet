@@ -96,6 +96,15 @@ will do: "Register my addresses", "Renew my address(es)", or both ("Register
 IPv6 and renew IPv4"). In the list, registrations that cover the device are
 tagged "this device" and listed first.
 
+**Continue button.** Optional (`IPVALET_SSO_CONTINUE_URL` and
+`IPVALET_SSO_CONTINUE_LABEL`): a link styled as a button, beside the register
+button, to wherever people go next. The step they need next leads: while the
+verdict is anything but Registered, and while the page is still checking the
+device, the register button is the solid one and Continue an outline; once
+Registered, they swap, and the page's script swaps them live as the verdict
+changes. So they only ever swap towards Continue, never back. It is a plain link in the same tab,
+so the CSP is unchanged (navigation is not restricted).
+
 **Why a worker refused.** The page explains each worker code in words
 ("is not set up to take this address", "does not accept this kind of
 address"), not the worker's detail, which can name its rules. The detail is

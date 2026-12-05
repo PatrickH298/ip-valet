@@ -19,6 +19,13 @@
     verdict.setAttribute("data-state", verdict.getAttribute("data-fallback-state"));
     verdict.querySelector(".verdict-title").textContent = verdict.getAttribute("data-fallback-title");
     verdict.querySelector(".verdict-line").textContent = verdict.getAttribute("data-fallback-line");
+    // A Continue button leads once the device is registered.
+    var next = document.querySelector("#device [data-continue]");
+    var button = document.querySelector("#device [data-device-button]");
+    if (next && button && verdict.getAttribute("data-fallback-state") === "registered") {
+      next.classList.remove("secondary");
+      button.classList.add("secondary");
+    }
   };
   var form = document.getElementById("register");
   if (!form || !window.fetch || !window.URL || !window.CustomEvent) {

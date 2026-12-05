@@ -170,6 +170,13 @@ type manualView struct {
 	Where                string
 }
 
+// continueLink is the site's Continue button, to where people go once
+// registered, such as a dashboard.
+type continueLink struct {
+	URL   string
+	Label string
+}
+
 type homeView struct {
 	User        string
 	Message     template.HTML // the administrator's message, if any
@@ -179,6 +186,7 @@ type homeView struct {
 	Token       string
 	Manual      *manualView
 	Device      deviceView
+	Continue    *continueLink // the button to go on with, if the site has one
 	Addresses   []addressView
 	ListError   string
 }
@@ -186,6 +194,9 @@ type homeView struct {
 func (s *Server) home(w http.ResponseWriter, r *http.Request, sess Session, grants []rules.Grant) {
 	conn := httpx.ClientIPFrom(r.Context())
 	v := homeView{User: sess.User, Message: s.message, Flash: s.Sessions.TakeFlash(sess.ID), Token: s.detectToken(sess)}
+	if s.ContinueURL != nil {
+		v.Continue = &continueLink{URL: s.ContinueURL.String(), Label: s.ContinueLabel}
+	}
 	v.V4 = slot{Family: "ipv4", Label: "IPv4", Field: "subnet_v4",
 		Subnets: subnets(32, s.MaxSubnetV4, s.DefaultSubnetV4), Default: s.DefaultSubnetV4}
 	v.V6 = slot{Family: "ipv6", Label: "IPv6", Field: "subnet_v6",

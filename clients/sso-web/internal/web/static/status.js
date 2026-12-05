@@ -89,6 +89,13 @@
     if (button && d.button) {
       button.textContent = d.button;
     }
+    // With a Continue button, it leads once the device is registered.
+    var next = panel.querySelector("[data-continue]");
+    if (next && button) {
+      var ready = d.state === "registered";
+      next.classList.toggle("secondary", !ready);
+      button.classList.toggle("secondary", ready);
+    }
     var covered = {};
     (d.families || []).forEach(function (f) {
       (f.prefixes || []).forEach(function (p) {

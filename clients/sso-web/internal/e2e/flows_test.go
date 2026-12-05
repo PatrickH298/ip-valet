@@ -75,6 +75,9 @@ func TestRegisterAndRevoke(t *testing.T) {
 		"Registers them in office for 7 days and in vpn for 7 days.", "Enter an address", "You have no registered addresses",
 		`<option value="30d">30 days</option>`, "Goes to vpn.")
 	mustNotContain(t, home, "Where your addresses go")
+	if strings.Contains(home.body, "data-continue") {
+		t.Fatal("a Continue button the site does not have")
+	}
 
 	got := detect(t, s, detectToken(t, home), "2a00:1450:4001:80b::1234")
 	if got["family"] != "ipv6" || got["address"] != "2a00:1450:4001:80b::1234" || got["proof"] == "" {
@@ -379,13 +382,17 @@ func TestLiveStatus(t *testing.T) {
 
 // The device panel says whether the person's own registrations cover the
 // device's addresses: the connection's, at once, and the one the other
-// family's detection host saw, through /status with its proof.
+// family's detection host saw, through /status with its proof. The site's
+// Continue button leads once the device is registered.
 func TestDevicePanel(t *testing.T) {
 	if env.skip != "" {
 		t.Skip(env.skip)
 	}
 	idp := newFakeOIDC(t)
-	s := startSite(t, with(idp.env(), rulesEnv(nil)))
+	s := startSite(t, with(idp.env(), rulesEnv(map[string]string{
+		"IPVALET_SSO_CONTINUE_URL":   "https://dash.example.com/home?tab=1",
+		"IPVALET_SSO_CONTINUE_LABEL": "Open the dashboard",
+	})))
 	// Someone else registers the address first: that is not dev's.
 	idp.signInAs("eve", "vpn-users")
 	eve := newBrowser(t, "8.8.4.6")
@@ -398,7 +405,9 @@ func TestDevicePanel(t *testing.T) {
 	// The page says it is checking until its script has asked for the IPv6
 	// address; without scripts, it shows what is known.
 	mustContain(t, home, "This device", `data-state="checking"`, "Checking this device", `data-fallback-state="none"`,
-		`<noscript><div class="verdict" data-state="none"`, "You have not registered its address.", "Register my addresses")
+		`<noscript><div class="verdict" data-state="none"`, "You have not registered its address.",
+		`<button data-device-button>Register my addresses</button>`,
+		`<a class="button secondary" href="https://dash.example.com/home?tab=1" data-continue>Open the dashboard<span`)
 	mustNotContain(t, home, "this device Revoke")
 
 	type device struct {
@@ -470,7 +479,21 @@ func TestDevicePanel(t *testing.T) {
 		!strings.Contains(txt, "8.8.4.6/32 this device Revoke") || strings.Index(txt, "8.8.4.6/32") > strings.Index(txt, "1.0.0.9/32") {
 		t.Fatalf("list:\n%s", txt)
 	}
-	mustContain(t, home, `<noscript><div class="verdict" data-state="registered"`)
+	// Registering leads while the page checks the device's other address;
+	// the page's script swaps the buttons once it knows.
+	mustContain(t, home, `<noscript><div class="verdict" data-state="registered"`,
+		`<button data-device-button>Renew my address</button>`,
+		`<a class="button secondary" href="https://dash.example.com/home?tab=1" data-continue>Open the dashboard<span`)
+	// With nothing more to detect, the page knows at once: Continue leads.
+	idp.signInAs("dev", "vpn-users")
+	quick := startSite(t, with(idp.env(), rulesEnv(map[string]string{
+		"IPVALET_SSO_DETECT_V6_URL": "", "IPVALET_SSO_CONTINUE_URL": "https://dash.example.com/",
+	})))
+	home = newBrowser(t, "8.8.4.6").get(quick.base + "/")
+	mustContain(t, home, `<div class="verdict" data-state="registered"`,
+		`<button data-device-button class="secondary">Renew my address</button>`,
+		`<a class="button" href="https://dash.example.com/" data-continue>Continue<span`)
+	mustNotContain(t, home, "Checking this device")
 }
 
 // sso-web reaches the API through an ingress that requires a client

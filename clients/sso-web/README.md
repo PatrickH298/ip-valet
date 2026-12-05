@@ -21,6 +21,12 @@ Once signed in, a person sees:
   IPv4"). A registration covers an address when its prefix contains it, so a
   /64 covers the whole IPv6 network. Other people's registrations never
   count.
+- **Your Continue button**, if you set one (`IPVALET_SSO_CONTINUE_URL`, with
+  `IPVALET_SSO_CONTINUE_LABEL` for its words, "Continue" by default): a
+  button beside the register button that takes people on, for example to a
+  dashboard the registrations open. Once this device is registered it is the
+  main button, and the register button steps back; until then, registering
+  comes first. Without it, the page has no such button.
 - **Enter an address** (only if a rule allows it): any address or subnet,
   kept for a time they choose, within the limits.
 - **Registered addresses**: what they have registered, where, its state and

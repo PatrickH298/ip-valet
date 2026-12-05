@@ -47,6 +47,10 @@ type Options struct {
 	TrustAll       bool
 	LogoutURL      *url.URL
 	Version        string
+
+	// ContinueURL is where the Continue button goes; nil = no button.
+	ContinueURL   *url.URL
+	ContinueLabel string
 }
 
 // Server serves the site.

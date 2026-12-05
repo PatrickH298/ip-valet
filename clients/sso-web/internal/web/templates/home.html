@@ -47,7 +47,20 @@
       {{- end}}
     </div>
     <p class="muted">{{.AutoSummary}}</p>
+    {{- if .Continue}}
+    {{- /* The step people need next leads: Continue once this device is
+           registered, registering until then, and while the page is still
+           checking, so that the buttons only ever swap towards Continue.
+           status.js and detect.js swap them. */}}
+    {{- $lead := and (eq .Device.State "registered") (not .Device.Checking)}}
+    <div class="device-actions">
+      <button data-device-button{{if $lead}} class="secondary"{{end}}>{{.Device.Button}}</button>
+      <a class="button{{if not $lead}} secondary{{end}}" href="{{.Continue.URL}}" data-continue>
+        {{- .Continue.Label}}<span class="arrow" aria-hidden="true">→</span></a>
+    </div>
+    {{- else}}
     <button data-device-button>{{.Device.Button}}</button>
+    {{- end}}
   </form>
 </section>
 
