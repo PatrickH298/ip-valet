@@ -64,7 +64,7 @@ func New(o Options) (*Server, error) {
 		// sign-out form leads to the provider's sign-out page.
 		forms += " " + o.SignOutURL.Scheme + "://" + o.SignOutURL.Host
 	}
-	s.csp = "default-src 'none'; style-src 'self'; img-src 'self'; form-action " + forms +
+	s.csp = "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; form-action " + forms +
 		"; frame-ancestors 'none'; base-uri 'none'"
 	return s, nil
 }

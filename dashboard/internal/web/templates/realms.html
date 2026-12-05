@@ -15,7 +15,7 @@
 <h2>New realm</h2>
 <form method="post" action="/realms" class="inline-form">
   {{template "formerror" .Form}}
-  <label>Name <input name="name" value="{{.Form.Get "name"}}" required pattern="[a-z0-9][a-z0-9._-]{0,62}" title="lowercase letters, digits, dot, underscore and hyphen">{{template "err" (.Form.Err "name")}}</label>
+  <label>Name <input name="name" value="{{.Form.Get "name"}}" required pattern="[a-z0-9][a-z0-9._\-]{0,62}" title="lowercase letters, digits, dot, underscore and hyphen">{{template "err" (.Form.Err "name")}}</label>
   <button>Create realm</button>
 </form>
 <p class="muted">A new realm gets default rules: deny reserved ranges, accept everything else, the default shortest prefixes and longest TTL.</p>

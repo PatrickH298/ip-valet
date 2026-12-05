@@ -162,7 +162,8 @@ list of addresses and prefixes.
   `Sec-Fetch-Site` and `Origin`. It applies to both methods: basic-auth
   credentials, like cookies, are sent automatically.
 - **Headers.** `Content-Security-Policy: default-src 'none'; style-src 'self';
-  img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`,
+  img-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none';
+  base-uri 'none'`,
   `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: same-origin`, and
   `Cache-Control: no-store` on every page, since pages hold entries, keys and

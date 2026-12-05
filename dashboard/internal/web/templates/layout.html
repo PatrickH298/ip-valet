@@ -5,11 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="same-origin">
 <title>{{.Title}} · ip-valet</title>
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="{{.Style}}">
 </head>
 <body>
 <header class="top">
-  <a class="brand" href="/">ip-valet</a>
+  <a class="brand" href="/"><img src="/static/icon.svg" alt="" width="26" height="26">ip-valet</a>
   {{- if .User}}
   <nav aria-label="Sections">
     <a href="/"{{if eq .Section "overview"}} aria-current="page"{{end}}>Overview</a>
@@ -22,9 +23,9 @@
   </nav>
   <div class="who">
     {{- if .Account}}
-    <a href="/account"{{if eq .Section "account"}} aria-current="page"{{end}} title="Account">{{.User.Name}}</a>
+    <a href="/account" class="who-name"{{if eq .Section "account"}} aria-current="page"{{end}} title="Account">{{.User.Name}}</a>
     {{- else}}
-    <span>{{.User.Name}}</span>
+    <span class="who-name">{{.User.Name}}</span>
     {{- end}}
     {{- if .CanSignOut}}
     <form method="post" action="/logout"><button class="link">Sign out</button></form>
@@ -38,6 +39,6 @@
 {{- end}}
 {{template "content" .}}
 </main>
-<footer>ip-valet dashboard {{.Version}}</footer>
+<footer><div class="footer-inner"><span>ip-valet dashboard</span><span>{{.Version}}</span></div></footer>
 </body>
 </html>
