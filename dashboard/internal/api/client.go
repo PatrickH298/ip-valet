@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/PatrickH298/ip-valet/dashboard/internal/tlsclient"
 )
 
 // Admin calls one API server's admin API (/v1/admin/).
@@ -31,7 +33,7 @@ type Admin struct {
 func New(base *url.URL, key string, timeout time.Duration, tlsConf *tls.Config) *Admin {
 	return &Admin{base: base, key: key, http: &http.Client{
 		Timeout:   timeout,
-		Transport: transport(tlsConf),
+		Transport: tlsclient.Transport(tlsConf),
 		// The admin API never redirects; refuse to follow one with the key.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
@@ -240,14 +242,4 @@ func (p PageQuery) apply(q url.Values) url.Values {
 		q.Set("cursor", p.Cursor)
 	}
 	return q
-}
-
-// transport is the HTTP transport for API calls: the default one, with tlsConf
-// (a client certificate, or CAs to trust) when it is not nil.
-func transport(tlsConf *tls.Config) *http.Transport {
-	tr := http.DefaultTransport.(*http.Transport).Clone()
-	if tlsConf != nil {
-		tr.TLSClientConfig = tlsConf
-	}
-	return tr
 }

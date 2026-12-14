@@ -15,6 +15,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/PatrickH298/ip-valet/clients/sso-web/internal/tlsclient"
 )
 
 // Client calls one API server's client API.
@@ -30,7 +32,7 @@ type Client struct {
 func New(base *url.URL, key string, timeout time.Duration, tlsConf *tls.Config) *Client {
 	return &Client{base: base, key: key, http: &http.Client{
 		Timeout:   timeout,
-		Transport: transport(tlsConf),
+		Transport: tlsclient.Transport(tlsConf),
 		// The API never redirects; refuse to follow one with the key.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
@@ -245,14 +247,4 @@ func (c *Client) DeleteEntry(ctx context.Context, id string) (Entry, error) {
 // *Error such as 403 realm_not_allowed or 401 for a refused key.
 func (c *Client) CheckRealm(ctx context.Context, realm string) error {
 	return c.do(ctx, http.MethodGet, "/v1/entries", url.Values{"realm": {realm}, "limit": {"1"}}, nil, &page{})
-}
-
-// transport is the HTTP transport for API calls: the default one, with tlsConf
-// (a client certificate, or CAs to trust) when it is not nil.
-func transport(tlsConf *tls.Config) *http.Transport {
-	tr := http.DefaultTransport.(*http.Transport).Clone()
-	if tlsConf != nil {
-		tr.TLSClientConfig = tlsConf
-	}
-	return tr
 }
