@@ -287,6 +287,76 @@ func TestExpiryWithoutTheAPI(t *testing.T) {
 	}
 }
 
+// Syncing from the cache keeps the lists in line while the API is away, but
+// once the API has given no desired state for the health window, whether it
+// is unreachable or refuses the worker, the worker is unhealthy, and healthy
+// again once the API answers.
+func TestHealthWhileTheAPIIsAway(t *testing.T) {
+	h := newHarness(t, "realm=home family=ipv4 ipv4_list=v4")
+	soon := h.now.Add(5 * time.Minute)
+	h.api.set(1, e("8.8.8.8/32", "home", "ann", "g", &soon), e("8.8.4.4/32", "home", "bob", "g", nil))
+	pass := func() Result { // as Run does
+		t.Helper()
+		res := h.sync()
+		h.w.record(res)
+		return res
+	}
+	health := func(want bool, wantMsg string) {
+		t.Helper()
+		if ok, msg := h.w.Healthy(); ok != want || !strings.Contains(msg, wantMsg) {
+			t.Fatalf("healthy %v %q, want %v %q", ok, msg, want, wantMsg)
+		}
+	}
+	if res := pass(); res.Err != nil || !res.FromAPI || res.APIErr != nil {
+		t.Fatalf("%+v", res)
+	}
+	health(true, "in sync 0s ago")
+
+	h.api.setDown(true)
+	for range 4 {
+		h.now = h.now.Add(time.Minute)
+		if res := pass(); res.Err != nil || res.FromAPI || res.APIErr == nil {
+			t.Fatalf("%+v", res)
+		}
+	}
+	health(true, "in sync 0s ago, from the cached desired state; no desired state from the API for 4m0s: the API answered 503")
+	h.now = h.now.Add(2 * time.Minute)
+	pass()
+	health(false, "in sync 0s ago, from the cached desired state; no desired state from the API for 6m0s: the API answered 503")
+	// The cache still did its job meanwhile.
+	if got := h.items("v4"); got != "8.8.4.4/32" {
+		t.Fatalf("v4 = %q", got)
+	}
+
+	h.api.setDown(false)
+	pass()
+	if ok, msg := h.w.Healthy(); !ok || msg != "in sync 0s ago" {
+		t.Fatalf("back: %v %q", ok, msg)
+	}
+
+	// A refused key is no better: the worker restarts with a revoked one and
+	// syncs from its cache.
+	h.cfg.APIKey = "revoked"
+	h.w = h.newWorker()
+	h.w.loadCache()
+	pass()
+	health(true, "from the cached desired state; no desired state from the API for 0s: the API answered 401")
+	h.now = h.now.Add(6 * time.Minute)
+	pass()
+	health(false, "no desired state from the API for 6m0s: the API answered 401")
+
+	// With no cache either, the pass's error tells why, once.
+	h.cfg.DataDir = t.TempDir()
+	h.w = h.newWorker()
+	pass()
+	h.now = h.now.Add(6 * time.Minute)
+	ok, msg := h.w.Healthy()
+	if ok || !strings.HasPrefix(msg, "not in sync since the start 6m0s ago: no desired state yet: the API answered 401") ||
+		strings.Contains(msg, "no desired state from the API") {
+		t.Fatalf("no state: %v %q", ok, msg)
+	}
+}
+
 func TestControllerFailureIsReported(t *testing.T) {
 	h := newHarness(t, "realm=home family=ipv4 ipv4_list=v4")
 	h.ctl.Add("v4", unifi.TypeIPv4, unifi.Item{Type: "IP_ADDRESS", Value: "192.0.2.1"})
@@ -414,9 +484,31 @@ func TestHealth(t *testing.T) {
 	now = now.Add(3 * time.Minute)
 	check(503, "last in sync 6m0s ago")
 
-	// Applying the cached desired state while the API is away still counts.
-	w.record(Result{FromAPI: false})
-	check(200, "from the cached desired state")
+	// Applying the cached desired state while the API is away counts as a
+	// pass, but not as an answer from the API, which has given nothing since
+	// the pass 6m ago.
+	away := fmt.Errorf("the API answered 421: Misdirected Request")
+	w.record(Result{APIErr: away})
+	check(503, "in sync 0s ago, from the cached desired state; no desired state from the API for 6m0s: "+away.Error())
+	w.record(Result{FromAPI: true})
+	if ok, msg := w.Healthy(); !ok || msg != "in sync 0s ago" {
+		t.Fatalf("%v %q", ok, msg)
+	}
+	// A short outage, within the window, is not enough.
+	now = now.Add(4 * time.Minute)
+	w.record(Result{APIErr: away})
+	check(200, "in sync 0s ago, from the cached desired state; no desired state from the API for 4m0s: ")
+	now = now.Add(2 * time.Minute)
+	w.record(Result{APIErr: away})
+	check(503, "no desired state from the API for 6m0s: ")
+	// A failing pass and a silent API are both told.
+	w.record(Result{Err: fmt.Errorf("list refused"), APIErr: away})
+	check(503, "last in sync 0s ago; failing since: list refused; no desired state from the API for 6m0s: ")
+	// When the pass failed for want of desired state, its error says why once.
+	w.record(Result{Err: fmt.Errorf("no desired state yet: %w", away), APIErr: away})
+	if _, msg := w.Healthy(); strings.Count(msg, away.Error()) != 1 {
+		t.Fatalf("%q", msg)
+	}
 
 	w.Config.SyncInterval = 10 * time.Minute
 	if w.HealthWindow() != 30*time.Minute {

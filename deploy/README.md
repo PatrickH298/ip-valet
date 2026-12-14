@@ -410,7 +410,7 @@ itself: the image runs, for example, `ipvalet-api healthcheck`.
 | `api` | `/readyz` answers: the API can reach its database |
 | `dashboard` | `/healthz` answers |
 | `sso-web` | `/healthz` answers |
-| `unifi` | a sync succeeded within three sync intervals, and at least 5 minutes: the lists are being kept in line, from the API or, while it is away, from the cached desired state |
+| `unifi` | within three sync intervals, and at least 5 minutes, a sync succeeded and the API gave the worker its desired state. A sync from the cached desired state keeps the lists in line through a short API outage, but does not keep the worker healthy through a longer one |
 
 In the example, the dashboard, the worker and sso-web start once the API is
 healthy. To see why a service is unhealthy:
