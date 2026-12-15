@@ -349,6 +349,17 @@ files change, so short-lived certificates renew without a restart.
 - **Logs.** Each component logs the certificate it presents and each renewal
   it loads. It warns when the certificate expires within 14 days.
 
+**421 Misdirected Request.** An ingress can refuse every request on a
+connection that was set up under other TLS settings, for as long as that
+connection stays open. Traefik does this to a connection opened while the
+API's router was gone, because the API was restarting or not yet healthy:
+Traefik used its default settings for it, which ask for no client
+certificate. A component that calls the API every minute keeps such a
+connection open indefinitely. So each component, on a 421, drops its open
+connections and sends the request once more on a new one, where the ingress
+asks for the certificate. The server never acted on the refused request, so
+sending it again is safe whatever its method (RFC 9110).
+
 **An nginx example.** Every component's certificate gets in, and only the
 dashboard's reaches the admin API, by the common name its certificate carries
 (here `dashboard`). As in [Exposing the API](#exposing-the-api), event streams

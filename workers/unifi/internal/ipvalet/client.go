@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/PatrickH298/ip-valet/workers/unifi/internal/tlsclient"
 )
 
 // Client calls one API server with one worker key.
@@ -31,7 +33,7 @@ type Client struct {
 // proxy that requires one, or CAs to trust.
 func New(base *url.URL, key string, timeout time.Duration, tlsConf *tls.Config) *Client {
 	noRedirect := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	tr := transport(tlsConf)
+	tr := tlsclient.Transport(tlsConf)
 	return &Client{base: base, key: key,
 		http:   &http.Client{Timeout: timeout, CheckRedirect: noRedirect, Transport: tr},
 		stream: &http.Client{CheckRedirect: noRedirect, Transport: tr}}
@@ -227,14 +229,4 @@ func (c *Client) Events(ctx context.Context, changed func(revision int64)) error
 		return err
 	}
 	return io.EOF
-}
-
-// transport is the HTTP transport for API calls: the default one, with tlsConf
-// (a client certificate, or CAs to trust) when it is not nil.
-func transport(tlsConf *tls.Config) *http.Transport {
-	tr := http.DefaultTransport.(*http.Transport).Clone()
-	if tlsConf != nil {
-		tr.TLSClientConfig = tlsConf
-	}
-	return tr
 }
