@@ -125,7 +125,9 @@ an error, so entries read `pending` rather than `active` until it succeeds.
 **Without the API.** Desired state is cached in `IPVALET_UNIFI_DATA_DIR`
 (default `/data`). While the API cannot be reached, the worker keeps syncing
 from the cache, so expired entries still leave the lists on time, also across
-restarts. It reports again once the API answers.
+restarts. It reports again once the API answers. New entries arrive only from
+the API, so a longer outage makes the worker unhealthy (see [Health](#health)),
+though it keeps syncing from the cache.
 
 ## Commands
 
@@ -144,14 +146,20 @@ ipvalet-unifi [command]
 
 While it runs, the worker serves `GET /healthz` on `IPVALET_UNIFI_HEALTH_ADDR`
 (`127.0.0.1:8093` by default, which only its own container reaches). It
-answers 200 while a sync succeeded within three sync intervals, and at least
-5 minutes, so one failed sync is not enough to fail it. A sync from the cached
-desired state counts, since the lists are still kept in line while the API is
-away. Otherwise it answers 503. Either way the body says where things stand,
-for example:
+answers 200 while, within three sync intervals and at least 5 minutes, a sync
+succeeded and the API gave the worker its desired state, so one failed sync,
+or a short API outage, is not enough to fail it. Otherwise it answers 503.
+
+A sync from the cached desired state counts as a sync, since it keeps the
+lists in line, but not as an answer from the API: once the API has been
+unreachable, or refused the worker's key or certificate, for the whole
+window, the worker is unhealthy, while it carries on from the cache.
+
+Either way the body says where things stand, for example:
 
 ```
 not in sync since the start 6m0s ago: UniFi GET /v1/sites: ... connection refused
+in sync 0s ago, from the cached desired state; no desired state from the API for 6m0s: the API answered 421: Misdirected Request
 ```
 
 The image's healthcheck runs `ipvalet-unifi healthcheck`, which asks it, and

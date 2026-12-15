@@ -35,7 +35,8 @@ COPY --from=build --chown=65532:65532 /out/root/ /
 USER nonroot:nonroot
 VOLUME ["/data"]
 # The worker serves /healthz on 127.0.0.1:8093 (IPVALET_UNIFI_HEALTH_ADDR):
-# healthy while a sync succeeded within three sync intervals (at least 5m).
+# healthy while, within three sync intervals (at least 5m), a sync succeeded
+# and the API gave the worker its desired state.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=1m --start-interval=5s --retries=3 \
 	CMD ["/usr/local/bin/ipvalet-unifi", "healthcheck"]
 ENTRYPOINT ["/usr/local/bin/ipvalet-unifi"]

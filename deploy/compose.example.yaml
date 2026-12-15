@@ -317,9 +317,10 @@ services:
       # apart. Default: the container's host name.
       # IPVALET_UNIFI_INSTANCE: ""
       # Address of the health endpoint (/healthz) the container's healthcheck
-      # asks: healthy while a sync succeeded within three sync intervals (and
-      # at least 5 minutes). Loopback keeps it inside the container; :8093
-      # opens it to other containers. Empty: none.
+      # asks: healthy while, within three sync intervals (and at least 5
+      # minutes), a sync succeeded and the API gave the worker its desired
+      # state. Loopback keeps it inside the container; :8093 opens it to other
+      # containers. Empty: none.
       # IPVALET_UNIFI_HEALTH_ADDR: 127.0.0.1:8093
       # Log level: debug, info, warn or error.
       # IPVALET_UNIFI_LOG_LEVEL: info

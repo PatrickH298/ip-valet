@@ -67,13 +67,16 @@ type Worker struct {
 	health health
 }
 
-// health is what the health endpoint reports: when a pass last succeeded.
+// health is what the health endpoint reports: when a pass last succeeded,
+// and when the API last answered.
 type health struct {
 	mu        sync.Mutex
 	since     time.Time // the last successful pass, or the start before one
 	succeeded bool      // a pass has succeeded
 	fromCache bool      // the last successful pass used the cached desired state
 	lastErr   string    // the error of the last pass, if it failed
+	heard     time.Time // the API last gave desired state, or the start before it did
+	apiErr    string    // why the API did not, unless lastErr already says
 }
 
 // New checks the rules' lists and returns a worker.
@@ -83,6 +86,7 @@ func New(o Options) (*Worker, error) {
 	}
 	w := &Worker{Options: o, refs: map[string]string{}}
 	w.health.since = o.Now()
+	w.health.heard = w.health.since
 	add := func(ref, typ, rule string) error {
 		if old, ok := w.refs[ref]; ok && old != typ {
 			return fmt.Errorf("rule %s: list %q is used for both IPv4 and IPv6; a UniFi list holds one family", rule, ref)
@@ -108,6 +112,7 @@ func New(o Options) (*Worker, error) {
 // Result is what one pass did.
 type Result struct {
 	FromAPI    bool     // desired state came from the API (not the cache)
+	APIErr     error    // why it did not, when it did not
 	Changed    []string // lists whose contents were replaced or created
 	Rejected   int
 	Reported   bool
@@ -152,31 +157,49 @@ func (w *Worker) Run(ctx context.Context) error {
 func (w *Worker) record(res Result) {
 	w.health.mu.Lock()
 	defer w.health.mu.Unlock()
+	h, now := &w.health, w.Now()
+	switch {
+	case res.FromAPI:
+		h.heard, h.apiErr = now, ""
+	case res.APIErr == nil || errors.Is(res.Err, res.APIErr):
+		// No reason given, or the pass's own error gives it.
+		h.apiErr = ""
+	default:
+		h.apiErr = truncate(res.APIErr.Error(), 300)
+	}
 	if res.Err != nil {
-		w.health.lastErr = truncate(res.Err.Error(), 300)
+		h.lastErr = truncate(res.Err.Error(), 300)
 		return
 	}
-	w.health.since, w.health.succeeded, w.health.fromCache, w.health.lastErr = w.Now(), true, !res.FromAPI, ""
+	h.since, h.succeeded, h.fromCache, h.lastErr = now, true, !res.FromAPI, ""
 }
 
 // HealthWindow is how long the worker stays healthy without a successful
-// pass: three sync intervals, and at least five minutes, so one failed pass
-// is not enough.
+// pass, or without desired state from the API: three sync intervals, and at
+// least five minutes, so one failed pass is not enough.
 func (w *Worker) HealthWindow() time.Duration {
 	return max(5*time.Minute, 3*w.Config.SyncInterval)
 }
 
-// Healthy reports whether a pass succeeded within the health window (or the
-// worker started within it), and describes the state in one line.
+// Healthy reports whether, within the health window, a pass succeeded and
+// the API gave desired state (or the worker started), and describes the
+// state in one line.
+//
+// Passes from the cached desired state keep the lists in line while the API
+// is away, but bring no new entries and report nothing, so they count as
+// passes yet do not keep the worker healthy on their own: an API that stays
+// unreachable, or refuses the worker's key or certificate, fails it.
 func (w *Worker) Healthy() (bool, string) {
 	w.health.mu.Lock()
 	defer w.health.mu.Unlock()
 	h := &w.health
-	age := w.Now().Sub(h.since).Round(time.Second)
+	now := w.Now()
+	age := now.Sub(h.since).Round(time.Second)
+	quiet := now.Sub(h.heard).Round(time.Second)
 	var msg string
 	switch {
 	case h.succeeded && h.lastErr == "" && h.fromCache:
-		msg = fmt.Sprintf("in sync %s ago, from the cached desired state: the API is not answering", age)
+		msg = fmt.Sprintf("in sync %s ago, from the cached desired state", age)
 	case h.succeeded && h.lastErr == "":
 		msg = fmt.Sprintf("in sync %s ago", age)
 	case h.succeeded:
@@ -186,7 +209,11 @@ func (w *Worker) Healthy() (bool, string) {
 	default:
 		msg = fmt.Sprintf("starting, %s ago", age)
 	}
-	return age <= w.HealthWindow(), msg
+	if h.apiErr != "" {
+		msg += fmt.Sprintf("; no desired state from the API for %s: %s", quiet, h.apiErr)
+	}
+	window := w.HealthWindow()
+	return age <= window && quiet <= window, msg
 }
 
 // HealthHandler serves GET /healthz: 200 while Healthy, 503 otherwise, with
@@ -255,6 +282,7 @@ func (w *Worker) Sync(ctx context.Context) Result {
 		w.etag = ""
 		return w.Sync(ctx)
 	default:
+		res.APIErr = err
 		var se *ipvalet.StatusError
 		if errors.As(err, &se) && se.Permanent() {
 			w.Log.Error("the API refused the worker key; check IPVALET_UNIFI_API_KEY", "error", err.Error())
