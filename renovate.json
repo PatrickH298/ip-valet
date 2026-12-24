@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Renovate replaces Dependabot. Once a week, on Monday (UTC), it proposes what it found, grouped: the Go modules of every component in one pull request, the Go toolchain in one, the images' base images in one, CI's tooling in one. Each waits for a review: main requires an approving one, which Renovate cannot give. All of Monday, not only its morning: Mend's app runs once a day, at a time of its own, in a repository where none of Renovate's pull requests has been merged yet, and a window of a few hours can miss that run every week. Major updates wait for approval on the dependency dashboard first. Updates wait 3 days after their release; an image from a registry that gives no release date (any but Docker Hub) is proposed at once rather than held back for good.",
+  "description": "Renovate replaces Dependabot. Whenever it runs, it proposes what it found, grouped: the Go modules of every component in one pull request, the Go toolchain in one, the images' base images in one, CI's tooling in one. Each waits for a review: main requires an approving one, which Renovate cannot give. Major updates wait for approval on the dependency dashboard first. Updates wait 3 days after their release; an image from a registry that gives no release date (any but Docker Hub) is proposed at once rather than held back for good.",
   "extends": [
     "config:best-practices"
   ],
@@ -8,7 +8,6 @@
     "enabled": true
   },
   "labels": ["dependencies"],
-  "schedule": ["* * * * 1"],
   "minimumReleaseAge": "3 days",
   "minimumReleaseAgeBehaviour": "timestamp-optional",
   "internalChecksFilter": "strict",
