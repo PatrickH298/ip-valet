@@ -40,7 +40,7 @@ env:
   # renovate: datasource=go depName=honnef.co/go/tools
   STATICCHECK_VERSION: v0.8.2
   # renovate: datasource=go depName=golang.org/x/vuln
-  GOVULNCHECK_VERSION: v1.9.0
+  GOVULNCHECK_VERSION: v1.11.0
 
 jobs:
   changes:
