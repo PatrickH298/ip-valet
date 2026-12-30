@@ -3,7 +3,7 @@ module github.com/PatrickH298/ip-valet/api
 go 1.27.5
 
 require (
-	github.com/jackc/pgx/v5 v5.14.0
+	github.com/jackc/pgx/v5 v5.14.1
 	github.com/pb33f/libopenapi v0.46.0
 	github.com/pb33f/libopenapi-validator v0.17.1
 	github.com/pressly/goose/v3 v3.30.2
